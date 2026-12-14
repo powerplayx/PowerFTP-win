@@ -1,0 +1,492 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+namespace PowerFTP.Tests
+{
+    internal static class Program
+    {
+        private static int _passed;
+        private static int _failed;
+
+        private static int Main(string[] args)
+        {
+            Console.WriteLine("PowerFTP core tests");
+            Run("listing parser", TestListingParser);
+            Run("remote paths", TestRemotePaths);
+            Run("site storage and DPAPI", TestSiteStorage);
+            Run("settings storage", TestSettingsStorage);
+            Run("export without passwords", TestExportWithoutPasswords);
+            Run("export with passwords", TestExportWithPasswords);
+            Run("import validation", TestImportValidation);
+            Run("unique names", TestUniqueNames);
+            Run("local name sanitizing", TestSanitizeNames);
+            Run("local file copy", TestLocalFileCopy);
+            Run("queue batch counters", TestQueueBatchCounters);
+
+            if (args.Length >= 5 && string.Equals(args[0], "ftp", StringComparison.OrdinalIgnoreCase))
+            {
+                int port;
+                if (!int.TryParse(args[2], out port))
+                {
+                    Console.WriteLine("Invalid FTP port.");
+                    _failed++;
+                }
+                else
+                {
+                    string host = args[1];
+                    string user = args[3];
+                    string pass = args[4];
+                    bool useTls = args.Length >= 6 && string.Equals(args[5], "tls", StringComparison.OrdinalIgnoreCase);
+                    Run(useTls ? "FTPS integration" : "FTP integration", delegate { TestFtpIntegration(host, port, user, pass, useTls); });
+                }
+            }
+            else
+            {
+                Console.WriteLine("[SKIP] FTP integration (pass: ftp <host> <port> <user> <password>)");
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("PASSED=" + _passed + " FAILED=" + _failed);
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Run(string name, Action test)
+        {
+            try
+            {
+                test();
+                _passed++;
+                Console.WriteLine("[PASS] " + name);
+            }
+            catch (Exception ex)
+            {
+                _failed++;
+                Console.WriteLine("[FAIL] " + name + ": " + ex.Message);
+                Console.WriteLine(ex.StackTrace);
+            }
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        private static void Equal<T>(T expected, T actual, string label)
+        {
+            if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            {
+                throw new Exception(label + ": expected [" + expected + "] but got [" + actual + "]");
+            }
+        }
+
+        private static void TestListingParser()
+        {
+            string listing =
+                "total 24\r\n" +
+                "-rw-r--r--    1 ftp      ftp          1234 Jan 02 12:34 readme.txt\r\n" +
+                "drwxr-xr-x    2 ftp      ftp          4096 Dec 14 17:50 My Folder\r\n" +
+                "lrwxrwxrwx    1 ftp      ftp             7 Jan 01  2024 latest -> releases/2024\r\n" +
+                "-rw-r--r-- 1 1000 1000 4321 Jan 02 2024 file with spaces.txt\r\n" +
+                "01-02-24  03:04PM       <DIR>          Docs\r\n" +
+                "01-02-2024  03:04PM              9876 report.pdf\r\n" +
+                "garbage line that should be ignored\r\n";
+
+            List<FileEntry> entries = ListingParser.Parse(listing);
+            Equal(6, entries.Count, "entry count");
+            Equal("readme.txt", entries[0].Name, "unix file name");
+            Equal(false, entries[0].IsDirectory, "unix file is not directory");
+            Equal(1234L, entries[0].Size, "unix file size");
+            Equal(12, entries[0].Modified.Hour, "unix time hour");
+            Equal(34, entries[0].Modified.Minute, "unix time minute");
+            Equal("My Folder", entries[1].Name, "folder with space");
+            Equal(true, entries[1].IsDirectory, "folder is directory");
+            Equal("latest", entries[2].Name, "symlink target stripped");
+            Equal(2024, entries[2].Modified.Year, "symlink year");
+            Equal("file with spaces.txt", entries[3].Name, "fallback parser without group");
+            Equal(4321L, entries[3].Size, "fallback size");
+            Equal("Docs", entries[4].Name, "DOS directory name");
+            Equal(true, entries[4].IsDirectory, "DOS directory flag");
+            Equal("report.pdf", entries[5].Name, "DOS file name");
+            Equal(9876L, entries[5].Size, "DOS file size");
+            Equal(15, entries[5].Modified.Hour, "DOS PM time");
+
+            Equal(0, ListingParser.Parse("").Count, "empty listing");
+            Equal(0, ListingParser.Parse("total 0\r\n").Count, "total-only listing");
+        }
+
+        private static void TestRemotePaths()
+        {
+            Equal("/", FtpClientService.NormalizeRemoteDirectory(""), "blank dir");
+            Equal("/", FtpClientService.NormalizeRemoteDirectory("/../../"), "parent above root");
+            Equal("/a/b/", FtpClientService.NormalizeRemoteDirectory("\\a\\.\\c\\..\\b"), "normalized directory");
+            Equal("/a/b/c.txt", FtpClientService.NormalizeRemoteFile("/a/b/../b/c.txt"), "normalized file");
+            Equal("/a/file name.txt", FtpClientService.CombineRemotePath("/a/", "file name.txt"), "combine with space");
+            Equal("/a/sub/", FtpClientService.CombineRemoteDirectory("/a/", "sub"), "combine directory");
+            Equal("/a/", FtpClientService.GetParentRemoteDirectory("/a/b/"), "parent of nested dir");
+            Equal("/", FtpClientService.GetParentRemoteDirectory("/a/"), "parent of top-level dir");
+            Equal("/", FtpClientService.GetParentRemoteDirectory("/"), "parent of root");
+            bool threw = false;
+            try { FtpClientService.CombineRemotePath("/", "bad/name"); } catch (ArgumentException) { threw = true; }
+            Assert(threw, "slash in item name should be rejected");
+        }
+
+        private static void TestSiteStorage()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "powerftp-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Storage storage = new Storage(dir);
+                SiteProfile site = new SiteProfile();
+                site.Id = "id-1";
+                site.Name = "Test site";
+                site.Host = "ftp.example.com";
+                site.Port = 2121;
+                site.Protocol = "ftps";
+                site.Username = "alice";
+                site.Password = "s3cr3t-password";
+                site.RemotePath = "/public/";
+                site.LocalPath = "C:\\Temp";
+                site.PassiveMode = false;
+                site.TrustInvalidCertificate = true;
+
+                storage.SaveSites(new List<SiteProfile> { site });
+                string raw = File.ReadAllText(storage.SitesFilePath);
+                Assert(raw.IndexOf("s3cr3t-password", StringComparison.Ordinal) < 0, "plaintext password found on disk");
+                Assert(raw.IndexOf("PasswordProtected", StringComparison.Ordinal) >= 0, "encrypted field missing");
+
+                List<SiteProfile> loaded = storage.LoadSites();
+                Equal(1, loaded.Count, "loaded site count");
+                SiteProfile copy = loaded[0];
+                Equal(site.Id, copy.Id, "id");
+                Equal(site.Name, copy.Name, "name");
+                Equal(site.Host, copy.Host, "host");
+                Equal(site.Port, copy.Port, "port");
+                Equal(site.Protocol, copy.Protocol, "protocol");
+                Equal(site.Password, copy.Password, "decrypted password");
+                Equal(site.RemotePath, copy.RemotePath, "remote path");
+                Equal(site.LocalPath, copy.LocalPath, "local path");
+                Equal(site.PassiveMode, copy.PassiveMode, "passive");
+                Equal(site.TrustInvalidCertificate, copy.TrustInvalidCertificate, "trust flag");
+                Assert(storage.LastError == "", "storage error: " + storage.LastError);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static void TestSettingsStorage()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "powerftp-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Storage storage = new Storage(dir);
+                AppSettings settings = new AppSettings();
+                settings.Theme = "light";
+                settings.LastSiteId = "abc";
+                settings.LocalPath = "C:\\Work";
+                settings.WindowWidth = 1200;
+                settings.WindowHeight = 760;
+                settings.Maximized = true;
+                settings.ShowRemotePane = false;
+                storage.SaveSettings(settings);
+                AppSettings loaded = storage.LoadSettings();
+                Equal("light", loaded.Theme, "theme");
+                Equal("abc", loaded.LastSiteId, "last site");
+                Equal("C:\\Work", loaded.LocalPath, "local path");
+                Equal(1200, loaded.WindowWidth, "width");
+                Equal(760, loaded.WindowHeight, "height");
+                Equal(true, loaded.Maximized, "maximized");
+                Equal(false, loaded.ShowRemotePane, "remote pane visibility");
+                Assert(storage.LastError == "", "storage error: " + storage.LastError);
+
+                // Older settings files have no ShowRemotePane field; the remote pane
+                // must default to visible when those files are loaded.
+                File.WriteAllText(storage.SettingsFilePath,
+                    "{\"Theme\":\"dark\",\"LastSiteId\":\"\",\"LocalPath\":\"\",\"WindowWidth\":1400,\"WindowHeight\":840,\"Maximized\":false}");
+                AppSettings legacy = storage.LoadSettings();
+                Equal(true, legacy.ShowRemotePane, "legacy remote pane visibility default");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static List<SiteProfile> SampleSites()
+        {
+            SiteProfile a = new SiteProfile();
+            a.Id = "a";
+            a.Name = "Production";
+            a.Host = "prod.example.com";
+            a.Username = "deploy";
+            a.Password = "prod-secret";
+            a.RemotePath = "/var/www/";
+            a.Protocol = "ftps";
+            SiteProfile b = new SiteProfile();
+            b.Id = "b";
+            b.Name = "Local test";
+            b.Host = "127.0.0.1";
+            b.Port = 2121;
+            b.Username = "test";
+            b.Password = "test-secret";
+            return new List<SiteProfile> { a, b };
+        }
+
+        private static void TestExportWithoutPasswords()
+        {
+            Storage storage = new Storage(Path.Combine(Path.GetTempPath(), "powerftp-export-" + Guid.NewGuid().ToString("N")));
+            string json = storage.ExportSitesJson(SampleSites(), false);
+            Assert(json.IndexOf("PowerFTP-sites", StringComparison.Ordinal) > 0, "format marker missing");
+            Assert(json.IndexOf("prod-secret", StringComparison.Ordinal) < 0, "password leaked without opt-in");
+            Assert(json.IndexOf("test-secret", StringComparison.Ordinal) < 0, "password leaked without opt-in");
+            Assert(json.IndexOf("\"password\"", StringComparison.Ordinal) < 0, "password field present without opt-in");
+            Assert(json.IndexOf("prod.example.com", StringComparison.Ordinal) > 0, "host missing");
+            int skipped;
+            List<SiteProfile> imported = storage.ImportSitesJson(json, out skipped);
+            Equal(0, skipped, "skipped count");
+            Equal(2, imported.Count, "imported count");
+            Equal("", imported[0].Password, "password should be blank");
+            Equal("Production", imported[0].Name, "imported name");
+            Equal("ftps", imported[0].Protocol, "imported protocol");
+            Assert(imported[0].Id != "a", "imported id should be fresh");
+        }
+
+        private static void TestExportWithPasswords()
+        {
+            Storage storage = new Storage(Path.Combine(Path.GetTempPath(), "powerftp-export-" + Guid.NewGuid().ToString("N")));
+            string json = storage.ExportSitesJson(SampleSites(), true);
+            Assert(json.IndexOf("\"includePasswords\": true", StringComparison.Ordinal) > 0, "include marker missing");
+            Assert(json.IndexOf("prod-secret", StringComparison.Ordinal) > 0, "password not exported when requested");
+            int skipped;
+            List<SiteProfile> imported = storage.ImportSitesJson(json, out skipped);
+            Equal(0, skipped, "skipped count");
+            Equal("prod-secret", imported[0].Password, "imported password");
+            Equal("test-secret", imported[1].Password, "imported password");
+            Equal(true, imported[1].PassiveMode, "passive default");
+            Equal(21, imported[0].Port, "default port");
+        }
+
+        private static void TestImportValidation()
+        {
+            Storage storage = new Storage(Path.Combine(Path.GetTempPath(), "powerftp-import-" + Guid.NewGuid().ToString("N")));
+            int skipped;
+            bool threw = false;
+            try { storage.ImportSitesJson("not json", out skipped); } catch (InvalidDataException) { threw = true; }
+            Assert(threw, "invalid JSON should throw InvalidDataException");
+
+            threw = false;
+            try { storage.ImportSitesJson("{\"format\":\"SomethingElse\",\"sites\":[]}", out skipped); } catch (InvalidDataException) { threw = true; }
+            Assert(threw, "foreign format should throw");
+
+            string json = "{\"sites\":[{\"host\":\"\",\"name\":\"bad\"},{\"host\":\"good.example.com\",\"port\":99999,\"protocol\":\"weird\"}]}";
+            List<SiteProfile> imported = storage.ImportSitesJson(json, out skipped);
+            Equal(1, skipped, "skipped invalid site");
+            Equal(1, imported.Count, "valid imported site");
+            Equal(21, imported[0].Port, "out-of-range port fallback");
+            Equal("ftp", imported[0].Protocol, "unknown protocol fallback");
+            Equal("good.example.com", imported[0].Name, "fallback name from host");
+        }
+
+        private static void TestUniqueNames()
+        {
+            List<string> existing = new List<string> { "Prod", "Prod (2)" };
+            Equal("Prod (3)", Storage.MakeUniqueName("Prod", existing), "next unique name");
+            Equal("New", Storage.MakeUniqueName("New", existing), "unused name");
+        }
+
+        private static void TestSanitizeNames()
+        {
+            Equal("report_2024.pdf", FtpClientService.SanitizeLocalFileName("report:2024.pdf"), "invalid char replaced");
+            Equal("_CON", FtpClientService.SanitizeLocalFileName("CON"), "reserved name prefixed");
+            Equal("trailing", FtpClientService.SanitizeLocalFileName("trailing... "), "trailing dots trimmed");
+            Equal("_", FtpClientService.SanitizeLocalFileName(".."), "dot-dot replaced");
+            Equal("plain name.txt", FtpClientService.SanitizeLocalFileName("plain name.txt"), "normal name");
+        }
+
+        private static void TestLocalFileCopy()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "powerftp-copy-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string sourceDir = Path.Combine(root, "source");
+                string targetDir = Path.Combine(root, "target");
+                Directory.CreateDirectory(Path.Combine(sourceDir, "folder", "sub"));
+                Directory.CreateDirectory(Path.Combine(sourceDir, "folder", "empty"));
+                Directory.CreateDirectory(targetDir);
+                File.WriteAllText(Path.Combine(sourceDir, "top.txt"), "top");
+                File.WriteAllText(Path.Combine(sourceDir, "folder", "a.txt"), "alpha");
+                File.WriteAllText(Path.Combine(sourceDir, "folder", "sub", "b.txt"), "beta");
+
+                string topSource = Path.Combine(sourceDir, "top.txt");
+                string topTarget = Path.Combine(targetDir, "top.txt");
+                LocalFileCopy.CopyPath(topSource, topTarget);
+                Equal("top", File.ReadAllText(topTarget), "copied file content");
+                Assert(File.Exists(topSource), "copy must leave the source in place");
+
+                LocalFileCopy.CopyPath(Path.Combine(sourceDir, "folder"), Path.Combine(targetDir, "folder"));
+                Equal("alpha", File.ReadAllText(Path.Combine(targetDir, "folder", "a.txt")), "nested file copy");
+                Equal("beta", File.ReadAllText(Path.Combine(targetDir, "folder", "sub", "b.txt")), "deep nested file copy");
+                Assert(Directory.Exists(Path.Combine(targetDir, "folder", "empty")), "empty folder should be copied");
+
+                File.SetAttributes(topTarget, FileAttributes.ReadOnly);
+                LocalFileCopy.CopyPath(topSource, topTarget);
+                Equal("top", File.ReadAllText(topTarget), "read-only destination overwritten");
+                File.SetAttributes(topTarget, FileAttributes.Normal);
+
+                string folderSource = Path.Combine(sourceDir, "folder");
+                bool threw = false;
+                try { LocalFileCopy.CopyPath(topSource, topSource); } catch (IOException) { threw = true; }
+                Assert(threw, "copying a file onto itself should throw");
+
+                threw = false;
+                try { LocalFileCopy.CopyPath(folderSource, Path.Combine(folderSource, "copy")); } catch (IOException) { threw = true; }
+                Assert(threw, "copying a folder into itself should throw");
+
+                threw = false;
+                try { LocalFileCopy.CopyPath(folderSource, topSource); } catch (IOException) { threw = true; }
+                Assert(threw, "copying a folder over a file should throw");
+
+                Assert(LocalFileCopy.IsSamePath(topSource, Path.Combine(sourceDir, ".", "top.txt")), "same-path helper");
+                Assert(LocalFileCopy.IsSameOrInside(Path.Combine(folderSource, "sub", "b.txt"), folderSource), "inside helper");
+                Assert(!LocalFileCopy.IsSameOrInside(topSource, folderSource), "unrelated path helper");
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        private static void TestQueueBatchCounters()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "powerftp-queue-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                TransferQueue queue = new TransferQueue(delegate { return null; });
+                File.WriteAllText(Path.Combine(dir, "a.bin"), "abc");
+                queue.Enqueue(TransferKind.UploadFile, Path.Combine(dir, "a.bin"), "/a.bin", "a.bin", 3);
+                queue.Enqueue(TransferKind.UploadFile, Path.Combine(dir, "missing.bin"), "/missing.bin", "missing.bin", 0);
+                WaitUntilIdle(queue, 10);
+                Equal(0, queue.CompletedInBatch, "completed batch count without a client");
+                Equal(2, queue.FailedInBatch, "failed batch count without a client");
+                List<TransferJob> jobs = queue.GetSnapshot();
+                Equal(TransferStatus.Failed, jobs[1].Status, "missing file status");
+                Assert(jobs[1].Error.Length > 0, "missing file error should be populated");
+                int retried = queue.RetryFailed();
+                Equal(2, retried, "retried count");
+                WaitUntilIdle(queue, 10);
+                Equal(0, queue.CompletedInBatch, "completed after retry without a client");
+                Equal(2, queue.FailedInBatch, "failed after retry without a client");
+                queue.ClearFinished();
+                Equal(0, queue.GetSnapshot().Count, "cleared count");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static void WaitUntilIdle(TransferQueue queue, int seconds)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (!queue.IsBusy) return;
+                Thread.Sleep(25);
+            }
+            throw new Exception("Queue did not become idle within " + seconds + " seconds.");
+        }
+
+        private static void TestFtpIntegration(string host, int port, string user, string password, bool useTls)
+        {
+            string work = Path.Combine(Path.GetTempPath(), "powerftp-ftp-" + Guid.NewGuid().ToString("N"));
+            string local = Path.Combine(work, "local");
+            Directory.CreateDirectory(local);
+
+            SiteProfile site = new SiteProfile();
+            site.Id = "integration";
+            site.Name = "Mock FTP";
+            site.Host = host;
+            site.Port = port;
+            site.Username = user;
+            site.Password = password;
+            site.RemotePath = "/";
+            site.Protocol = useTls ? "ftps" : "ftp";
+            site.TrustInvalidCertificate = useTls;
+
+            try
+            {
+                using (FtpClientService service = new FtpClientService(site))
+                {
+                    List<FileEntry> root = service.Connect(CancellationToken.None);
+                    Assert(root.Any(e => e.Name == "readme.txt" && !e.IsDirectory), "root listing should contain readme.txt");
+                    Assert(root.Any(e => e.Name == "incoming" && e.IsDirectory), "root listing should contain incoming directory");
+
+                    string uploadPath = Path.Combine(local, "uploaded.txt");
+                    File.WriteAllText(uploadPath, "uploaded content\n");
+                    service.UploadFile(uploadPath, "/uploaded.txt", null, CancellationToken.None);
+                    List<FileEntry> afterUpload = service.ListDirectory("/", CancellationToken.None);
+                    Assert(afterUpload.Any(e => e.Name == "uploaded.txt" && e.Size == 17), "uploaded file missing or wrong size");
+
+                    string downloadPath = Path.Combine(local, "readme-download.txt");
+                    service.DownloadFile("/readme.txt", downloadPath, null, CancellationToken.None);
+                    Equal("hello from server\n", File.ReadAllText(downloadPath), "downloaded content");
+
+                    service.MakeDirectory("/newdir", CancellationToken.None);
+                    Assert(service.ListDirectory("/", CancellationToken.None).Any(e => e.Name == "newdir" && e.IsDirectory), "newdir missing");
+                    service.Rename("/", "uploaded.txt", "renamed.txt", CancellationToken.None);
+                    Assert(!service.ListDirectory("/", CancellationToken.None).Any(e => e.Name == "uploaded.txt"), "old name still present");
+                    Assert(service.ListDirectory("/", CancellationToken.None).Any(e => e.Name == "renamed.txt"), "new name missing");
+
+                    // Build a local tree to upload, including nested folders.
+                    Directory.CreateDirectory(Path.Combine(local, "tree", "sub"));
+                    File.WriteAllText(Path.Combine(local, "tree", "one.txt"), "one");
+                    File.WriteAllText(Path.Combine(local, "tree", "sub", "two.txt"), "two-two");
+                    File.WriteAllText(Path.Combine(local, "tree", "empty.bin"), "");
+
+                    service.EnsureRemoteDirectory("/newdir/tree/", CancellationToken.None);
+                    service.UploadDirectory(Path.Combine(local, "tree"), "/newdir/tree/", null, null, CancellationToken.None);
+                    List<FileEntry> treeListing = service.ListDirectory("/newdir/tree/", CancellationToken.None);
+                    Assert(treeListing.Any(e => e.Name == "one.txt"), "uploaded tree file missing");
+                    Assert(treeListing.Any(e => e.Name == "sub" && e.IsDirectory), "uploaded tree folder missing");
+
+                    string downloadDir = Path.Combine(local, "downloaded-tree");
+                    service.DownloadDirectory("/newdir/tree/", downloadDir, null, null, CancellationToken.None);
+                    Equal("one", File.ReadAllText(Path.Combine(downloadDir, "one.txt")), "downloaded tree file");
+                    Equal("two-two", File.ReadAllText(Path.Combine(downloadDir, "sub", "two.txt")), "downloaded nested file");
+
+                    // Transfer queue uses the same service.
+                    TransferQueue queue = new TransferQueue(delegate { return service; });
+                    string queuedLocal = Path.Combine(local, "queued.bin");
+                    File.WriteAllText(queuedLocal, "queue data");
+                    queue.Enqueue(TransferKind.UploadFile, queuedLocal, "/queued.bin", "queued.bin", 10);
+                    string queuedDownload = Path.Combine(local, "queued-download.bin");
+                    queue.Enqueue(TransferKind.DownloadFile, queuedDownload, "/queued.bin", "queued.bin", 0);
+                    WaitUntilIdle(queue, 20);
+                    Equal(2, queue.CompletedInBatch, "queue completed count");
+                    Equal(0, queue.FailedInBatch, "queue failed count");
+                    Equal("queue data", File.ReadAllText(queuedDownload), "queued download content");
+                    queue.ClearFinished();
+
+                    service.DeleteFile("/renamed.txt", CancellationToken.None);
+                    service.DeleteRemoteDirectoryRecursive("/newdir/tree/", null, CancellationToken.None);
+                    service.RemoveDirectory("/newdir/", CancellationToken.None);
+                    List<FileEntry> finalRoot = service.ListDirectory("/", CancellationToken.None);
+                    Assert(!finalRoot.Any(e => e.Name == "newdir"), "newdir should be deleted");
+                    Assert(!finalRoot.Any(e => e.Name == "renamed.txt"), "renamed.txt should be deleted");
+                    Assert(finalRoot.Any(e => e.Name == "queued.bin"), "queued.bin should remain");
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(work, true); } catch { }
+            }
+        }
+    }
+}

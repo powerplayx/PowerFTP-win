@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="PowerFTP"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="PowerFTP"
+           UpgradeCode="035DFE0F-E500-4982-8205-AE34C4AA958B">
+    <Package InstallerVersion="200"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PowerFTP is already installed."
+                  AllowSameVersionUpgrades="yes" />
+    <Media Id="1" Cabinet="PowerFTP.cab" EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPPRODUCTICON" Value="PowerFTP.ico" />
+    <Property Id="ARPCOMMENTS" Value="Touch-friendly dual-pane FTP and FTPS client for Windows" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+
+    <Icon Id="PowerFTP.ico" SourceFile="$(var.AssetsDir)\PowerFTP.ico" />
+
+    <Property Id="NETFRAMEWORK48RELEASE">
+      <RegistrySearch Id="NetFx48ReleaseSearch"
+                      Root="HKLM"
+                      Key="SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full"
+                      Name="Release"
+                      Type="raw"
+                      Win64="yes" />
+    </Property>
+    <Condition Message="PowerFTP requires .NET Framework 4.8 or later. Install .NET Framework 4.8 and run setup again.">
+      Installed OR (NETFRAMEWORK48RELEASE AND NETFRAMEWORK48RELEASE &gt;= "#528040")
+    </Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="PowerFTP">
+            <Component Id="MainApplication" Guid="{821719C3-5712-48F9-A957-66E3C6964C4E}" Win64="yes">
+              <File Id="PowerFTPExe" Name="PowerFTP.exe" Source="$(var.SourceDir)\PowerFTP.exe" KeyPath="yes" />
+              <File Id="PowerFTPConfig" Name="PowerFTP.exe.config" Source="$(var.SourceDir)\PowerFTP.exe.config" />
+              <File Id="ReadmeFile" Name="README.md" Source="$(var.RootDir)\README.md" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="PowerFTP" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Component Id="ApplicationShortcut" Guid="{58F81C27-2379-41CE-999F-90FF928A53AC}" Directory="ApplicationProgramsFolder">
+      <Shortcut Id="ApplicationStartMenuShortcut"
+                Name="PowerFTP"
+                Description="PowerFTP FTP/FTPS client"
+                Target="[INSTALLFOLDER]PowerFTP.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="PowerFTP.ico" />
+      <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\PowerFTP" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Guid="{F19D36C0-ED99-4F2A-BB49-F5DE49EB3A8D}" Directory="DesktopFolder">
+      <Shortcut Id="ApplicationDesktopShortcut"
+                Name="PowerFTP"
+                Description="PowerFTP FTP/FTPS client"
+                Target="[INSTALLFOLDER]PowerFTP.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="PowerFTP.ico" />
+      <RegistryValue Root="HKCU" Key="Software\PowerFTP" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="MainFeature" Title="PowerFTP" Description="PowerFTP application, Start Menu shortcut and desktop shortcut" Level="1">
+      <ComponentRef Id="MainApplication" />
+      <ComponentRef Id="ApplicationShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <UIRef Id="WixUI_InstallDir" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.InstallerDir)\License.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.InstallerDir)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.InstallerDir)\dialog.bmp" />
+  </Product>
+</Wix>

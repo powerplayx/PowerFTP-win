@@ -1,0 +1,74 @@
+using System;
+
+namespace PowerFTP
+{
+    public sealed class SiteProfile
+    {
+        public string Id = "";
+        public string Name = "";
+        public string Host = "";
+        public int Port = 21;
+        public string Protocol = "ftp";
+        public string Username = "";
+        public string Password = "";
+        public string RemotePath = "/";
+        public string LocalPath = "";
+        public bool PassiveMode = true;
+        public bool TrustInvalidCertificate = false;
+
+        public bool UseTls
+        {
+            get { return string.Equals(Protocol, "ftps", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        public string ProtocolLabel
+        {
+            get { return UseTls ? "FTPS (TLS)" : "FTP"; }
+        }
+
+        public string UserLabel
+        {
+            get { return string.IsNullOrWhiteSpace(Username) ? "anonymous" : Username; }
+        }
+
+        public string EndpointLabel
+        {
+            get { return UserLabel + "@" + Host + ":" + Port.ToString(); }
+        }
+
+        public SiteProfile Clone()
+        {
+            return (SiteProfile)MemberwiseClone();
+        }
+    }
+
+    public sealed class AppSettings
+    {
+        public string Theme = "dark";
+        public string LastSiteId = "";
+        public string LocalPath = "";
+        public int WindowWidth = 1400;
+        public int WindowHeight = 840;
+        public bool Maximized = false;
+        public bool ShowRemotePane = true;
+    }
+
+    public sealed class FileEntry
+    {
+        public string Name = "";
+        public bool IsDirectory = false;
+        public long Size = 0;
+        public DateTime Modified = DateTime.MinValue;
+
+        public FileEntry Clone()
+        {
+            return (FileEntry)MemberwiseClone();
+        }
+    }
+
+    public sealed class FtpClientException : Exception
+    {
+        public FtpClientException(string message) : base(message) { }
+        public FtpClientException(string message, Exception inner) : base(message, inner) { }
+    }
+}

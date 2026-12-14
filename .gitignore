@@ -1,0 +1,13 @@
+# Build output
+build/
+
+# DSH / local sandbox working files
+.dsh-acl-recovery/
+.dsh-*/
+
+# Temporary test data, harnesses, logs, and screenshots
+tests/_*/
+tests/_bin/
+tests/*.log
+tests/*.png
+tests/*Harness*.cs

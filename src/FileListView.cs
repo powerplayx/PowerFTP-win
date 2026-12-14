@@ -1,0 +1,1000 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace PowerFTP
+{
+    /// <summary>
+    /// Owner-drawn file list with large rows, per-row check boxes for touch-friendly
+    /// multi-selection, a sortable header, keyboard support and a broad scrollbar.
+    /// </summary>
+    public sealed class FileListView : Control, IThemed
+    {
+        private readonly TouchScrollBar _scrollBar;
+        private readonly HashSet<FileEntry> _checkedItems = new HashSet<FileEntry>();
+        private List<FileEntry> _items = new List<FileEntry>();
+        private List<FileEntry> _view = new List<FileEntry>();
+        private FileEntry _selected;
+        private string _sortColumn = "Name";
+        private bool _sortAscending = true;
+        private int _topRow;
+        private int _hoverRow = -1;
+        private bool _busy;
+        private string _emptyTitle = "This folder is empty";
+        private string _emptyHint = "";
+        private bool _updatingScroll;
+        private bool _dropHighlight;
+        private string _dropText = "Drop to upload";
+        private readonly Timer _longPressTimer;
+        private bool _longPressArmed;
+        private Point _longPressStart;
+        private Point _longPressScreen;
+
+        public event EventHandler SelectionChanged;
+        public event EventHandler CheckedChanged;
+        public event Action<FileEntry> Activated;
+        public event Action<Point> ContextMenuRequested;
+
+        public FileListView()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            SetStyle(ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, false);
+            TabStop = true;
+            BackColor = ThemeManager.Current.Surface;
+            Font = Ui.Body;
+            AccessibleRole = AccessibleRole.List;
+            AccessibleName = "File list";
+
+            _scrollBar = new TouchScrollBar();
+            _scrollBar.Visible = false;
+            _scrollBar.BackColor = ThemeManager.Current.Input;
+            _scrollBar.ValueChanged += delegate
+            {
+                if (_updatingScroll) return;
+                _topRow = _scrollBar.Value;
+                _hoverRow = -1;
+                Invalidate();
+            };
+            Controls.Add(_scrollBar);
+
+            _longPressTimer = new Timer();
+            _longPressTimer.Interval = 550;
+            _longPressTimer.Tick += delegate { OnLongPressTimer(); };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _longPressTimer != null)
+            {
+                _longPressTimer.Stop();
+                _longPressTimer.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public void ApplyTheme()
+        {
+            BackColor = ThemeManager.Current.Surface;
+            _scrollBar.BackColor = ThemeManager.Current.Input;
+            _scrollBar.ApplyTheme();
+            Invalidate();
+        }
+
+        public void SetDropHighlight(bool highlight, string dropText)
+        {
+            bool changed = _dropHighlight != highlight;
+            if (highlight && !string.IsNullOrEmpty(dropText) && !string.Equals(_dropText, dropText, StringComparison.Ordinal))
+            {
+                _dropText = dropText;
+                changed = true;
+            }
+            _dropHighlight = highlight;
+            if (changed) Invalidate();
+        }
+
+        // ---------- geometry ----------
+        private int RowHeight { get { return Ui.S(46); } }
+        private int HeaderHeight { get { return Ui.S(38); } }
+        private int CardPadding { get { return Ui.S(1); } }
+        private int CheckBoxSize { get { return Ui.S(24); } }
+        private int HeaderBoxSize { get { return Ui.S(22); } }
+        private int ScrollWidth { get { return Ui.S(26); } }
+
+        private Rectangle CardRect
+        {
+            get { return new Rectangle(CardPadding, CardPadding, Math.Max(0, Width - 2 * CardPadding), Math.Max(0, Height - 2 * CardPadding)); }
+        }
+
+        private Rectangle HeaderRect
+        {
+            get
+            {
+                Rectangle card = CardRect;
+                return new Rectangle(card.X, card.Y, card.Width, Math.Min(HeaderHeight, card.Height));
+            }
+        }
+
+        private Rectangle BodyRect
+        {
+            get
+            {
+                Rectangle card = CardRect;
+                Rectangle header = HeaderRect;
+                return new Rectangle(card.X, header.Bottom, card.Width, Math.Max(0, card.Bottom - header.Bottom));
+            }
+        }
+
+        private int VisibleRowCount
+        {
+            get { return Math.Max(1, BodyRect.Height / RowHeight); }
+        }
+
+        private int MaxTopRow
+        {
+            get { return Math.Max(0, _view.Count - VisibleRowCount); }
+        }
+
+        private int CheckX { get { return CardRect.X + Ui.S(14); } }
+
+        private int RowRight
+        {
+            get
+            {
+                int right = CardRect.Right - Ui.S(8);
+                if (_scrollBar.Visible) right -= ScrollWidth + Ui.S(4);
+                return right;
+            }
+        }
+
+        private int NameX { get { return CheckX + CheckBoxSize + Ui.S(12); } }
+        private int NameTextX { get { return NameX + Ui.S(22) + Ui.S(10); } }
+        private int DateColumnWidth { get { return Ui.S(130); } }
+        private int SizeColumnWidth { get { return Ui.S(78); } }
+        private int DateX { get { return RowRight - DateColumnWidth; } }
+        private int SizeX { get { return DateX - SizeColumnWidth; } }
+        private int NameRight { get { return SizeX - Ui.S(8); } }
+        private int SizeRight { get { return DateX - Ui.S(10); } }
+
+        // ---------- public API ----------
+        public int ItemCount { get { return _items.Count; } }
+        public int CheckedCount { get { return _checkedItems.Count; } }
+        public FileEntry SelectedEntry { get { return _selected; } }
+        public string SortColumn { get { return _sortColumn; } }
+        public bool SortAscending { get { return _sortAscending; } }
+
+        public List<FileEntry> GetEntriesSnapshot()
+        {
+            return new List<FileEntry>(_items);
+        }
+
+        public void SetEmptyState(string title, string hint)
+        {
+            _emptyTitle = title ?? "";
+            _emptyHint = hint ?? "";
+            Invalidate();
+        }
+
+        public void SetBusy(bool busy)
+        {
+            _busy = busy;
+            _hoverRow = -1;
+            Invalidate();
+        }
+
+        public void SetItems(List<FileEntry> items)
+        {
+            _items = items ?? new List<FileEntry>();
+            HashSet<FileEntry> present = new HashSet<FileEntry>();
+            for (int i = 0; i < _items.Count; i++) present.Add(_items[i]);
+            if (_selected != null && !present.Contains(_selected)) _selected = null;
+            if (_checkedItems.Count > 0) _checkedItems.RemoveWhere(delegate(FileEntry entry) { return !present.Contains(entry); });
+            _hoverRow = -1;
+            _topRow = 0;
+            RebuildView();
+            SyncScrollBar();
+            Invalidate();
+            RaiseSelectionChanged();
+            RaiseCheckedChanged();
+        }
+
+        public void SetSort(string column, bool ascending)
+        {
+            _sortColumn = column ?? "Name";
+            _sortAscending = ascending;
+            RebuildView();
+            SyncScrollBar();
+            Invalidate();
+        }
+
+        public List<FileEntry> GetActionEntries()
+        {
+            List<FileEntry> result = new List<FileEntry>();
+            if (_checkedItems.Count > 0)
+            {
+                for (int i = 0; i < _view.Count; i++)
+                {
+                    if (_checkedItems.Contains(_view[i])) result.Add(_view[i]);
+                }
+            }
+            else if (_selected != null)
+            {
+                result.Add(_selected);
+            }
+            return result;
+        }
+
+        public void SelectAll()
+        {
+            if (_items.Count == 0) return;
+            bool changed = _checkedItems.Count != _items.Count;
+            _checkedItems.Clear();
+            for (int i = 0; i < _view.Count; i++) _checkedItems.Add(_view[i]);
+            Invalidate();
+            if (changed) RaiseCheckedChanged();
+        }
+
+        public void UnselectAll()
+        {
+            bool selectionChanged = _selected != null;
+            bool checkedChanged = _checkedItems.Count > 0;
+            _selected = null;
+            _checkedItems.Clear();
+            Invalidate();
+            if (selectionChanged) RaiseSelectionChanged();
+            if (checkedChanged) RaiseCheckedChanged();
+        }
+
+        public void ReverseSelection()
+        {
+            if (_items.Count == 0) return;
+            HashSet<FileEntry> previous = new HashSet<FileEntry>();
+            if (_checkedItems.Count > 0)
+            {
+                foreach (FileEntry entry in _checkedItems) previous.Add(entry);
+            }
+            else if (_selected != null)
+            {
+                previous.Add(_selected);
+            }
+            bool selectionChanged = _selected != null;
+            _checkedItems.Clear();
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (!previous.Contains(_items[i])) _checkedItems.Add(_items[i]);
+            }
+            _selected = null;
+            Invalidate();
+            if (selectionChanged) RaiseSelectionChanged();
+            RaiseCheckedChanged();
+        }
+
+        public void ClearSelectionAndChecks()
+        {
+            bool selectionChanged = _selected != null;
+            bool checkedChanged = _checkedItems.Count > 0;
+            _selected = null;
+            _checkedItems.Clear();
+            Invalidate();
+            if (selectionChanged) RaiseSelectionChanged();
+            if (checkedChanged) RaiseCheckedChanged();
+        }
+
+        public void SelectEntry(FileEntry entry)
+        {
+            if (entry == null) return;
+            int index = _view.IndexOf(entry);
+            if (index < 0) return;
+            bool changed = _selected != entry;
+            _selected = entry;
+            EnsureRowVisible(index);
+            Invalidate();
+            if (changed) RaiseSelectionChanged();
+        }
+
+        // ---------- sorting ----------
+        private void RebuildView()
+        {
+            _view = new List<FileEntry>(_items);
+            _view.Sort(CompareEntries);
+        }
+
+        private int CompareEntries(FileEntry a, FileEntry b)
+        {
+            if (a.IsDirectory != b.IsDirectory) return a.IsDirectory ? -1 : 1;
+            int result;
+            string column = _sortColumn ?? "Name";
+            if (column == "Size")
+            {
+                result = a.Size.CompareTo(b.Size);
+            }
+            else if (column == "Modified")
+            {
+                result = a.Modified.CompareTo(b.Modified);
+            }
+            else
+            {
+                result = LogicalCompare(a.Name, b.Name);
+            }
+            if (result == 0) result = LogicalCompare(a.Name, b.Name);
+            if (!_sortAscending) result = -result;
+            if (a.IsDirectory == b.IsDirectory && column != "Name" && !_sortAscending)
+            {
+                // Keep the tie-break by name ascending even when the primary sort is descending.
+                if (column == "Size" && a.Size == b.Size) return LogicalCompare(a.Name, b.Name);
+                if (column == "Modified" && a.Modified == b.Modified) return LogicalCompare(a.Name, b.Name);
+            }
+            return result;
+        }
+
+        private static int LogicalCompare(string a, string b)
+        {
+            try
+            {
+                return StrCmpLogicalW(a ?? "", b ?? "");
+            }
+            catch
+            {
+                return StringComparer.OrdinalIgnoreCase.Compare(a, b);
+            }
+        }
+
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        private static extern int StrCmpLogicalW(string x, string y);
+
+        private void ToggleSort(string column)
+        {
+            if (string.Equals(_sortColumn, column, StringComparison.Ordinal))
+            {
+                _sortAscending = !_sortAscending;
+            }
+            else
+            {
+                _sortColumn = column;
+                _sortAscending = column == "Name";
+            }
+            RebuildView();
+            _topRow = Math.Min(_topRow, MaxTopRow);
+            SyncScrollBar();
+            Invalidate();
+        }
+
+        // ---------- scrolling ----------
+        private void SyncScrollBar()
+        {
+            if (_scrollBar == null) return;
+            _updatingScroll = true;
+            try
+            {
+                int visible = VisibleRowCount;
+                int maxTop = _busy ? 0 : MaxTopRow;
+                if (_topRow > maxTop) _topRow = maxTop;
+                if (_topRow < 0) _topRow = 0;
+                _scrollBar.Minimum = 0;
+                _scrollBar.Maximum = maxTop;
+                _scrollBar.LargeChange = Math.Max(1, visible);
+                _scrollBar.Value = _topRow;
+                _scrollBar.Visible = maxTop > 0;
+                if (_scrollBar.Visible)
+                {
+                    Rectangle body = BodyRect;
+                    _scrollBar.Bounds = new Rectangle(
+                        CardRect.Right - Ui.S(4) - ScrollWidth,
+                        body.Top + Ui.S(4),
+                        ScrollWidth,
+                        Math.Max(10, body.Height - Ui.S(8)));
+                }
+            }
+            finally
+            {
+                _updatingScroll = false;
+            }
+        }
+
+        private void EnsureRowVisible(int index)
+        {
+            int visible = VisibleRowCount;
+            if (index < _topRow) _topRow = index;
+            else if (index >= _topRow + visible) _topRow = index - visible + 1;
+            if (_topRow < 0) _topRow = 0;
+            if (_topRow > MaxTopRow) _topRow = MaxTopRow;
+            _updatingScroll = true;
+            try
+            {
+                if (_scrollBar.Visible) _scrollBar.Value = _topRow;
+            }
+            finally
+            {
+                _updatingScroll = false;
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            SyncScrollBar();
+            Invalidate();
+        }
+
+        // ---------- painting ----------
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            ThemePalette p = ThemeManager.Current;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            Rectangle card = CardRect;
+            if (card.Width <= 2 || card.Height <= 2) return;
+            float radius = Ui.Sf(12f);
+
+            using (GraphicsPath cardPath = Ui.RoundedRect(card, radius))
+            {
+                using (SolidBrush bodyBrush = new SolidBrush(p.Input))
+                {
+                    g.FillPath(bodyBrush, cardPath);
+                }
+
+                // Header background (rounded only at the top).
+                Rectangle header = HeaderRect;
+                using (GraphicsPath headerPath = Ui.TopRoundedRect(header, radius))
+                using (SolidBrush headerBrush = new SolidBrush(p.Header))
+                {
+                    g.FillPath(headerBrush, headerPath);
+                }
+                using (Pen divider = new Pen(p.Border, Ui.Sf(1f)))
+                {
+                    g.DrawLine(divider, card.X, header.Bottom, card.Right, header.Bottom);
+                }
+                DrawHeader(g, p, header);
+
+                // Rows clipped to the card below the header.
+                Rectangle body = BodyRect;
+                using (Region bodyRegion = new Region(cardPath))
+                {
+                    bodyRegion.Intersect(body);
+                    GraphicsState state = g.Save();
+                    g.SetClip(bodyRegion, CombineMode.Replace);
+                    if (_busy)
+                    {
+                        DrawEmptyState(g, p, body, "Loading...", "Please wait.", true);
+                    }
+                    else if (_view.Count == 0)
+                    {
+                        DrawEmptyState(g, p, body, _emptyTitle, _emptyHint, false);
+                    }
+                    else
+                    {
+                        DrawRows(g, p, body);
+                    }
+
+                    if (_dropHighlight)
+                    {
+                        using (SolidBrush overlay = new SolidBrush(Color.FromArgb(36, p.Accent)))
+                        {
+                            g.FillRectangle(overlay, body);
+                        }
+                        string dropText = _dropText;
+                        float badgeHeight = Ui.Sf(28f);
+                        float badgeWidth = Ui.MeasureTextWidth(dropText, Ui.SmallStrong) + Ui.Sf(28f);
+                        if (body.Width > badgeWidth + Ui.S(28f) && body.Height > badgeHeight + Ui.S(28f))
+                        {
+                            RectangleF badge = new RectangleF(
+                                body.Right - badgeWidth - Ui.Sf(14f),
+                                body.Bottom - badgeHeight - Ui.Sf(14f),
+                                badgeWidth, badgeHeight);
+                            Ui.DrawRounded(g, badge, badgeHeight / 2f, p.Accent, p.Accent, Ui.Sf(1f));
+                            Ui.DrawText(g, dropText, Ui.SmallStrong, p.AccentText, badge,
+                                StringAlignment.Center, StringAlignment.Center, false);
+                        }
+                    }
+                    g.Restore(state);
+                }
+
+                Color outlineColor = _dropHighlight ? p.Accent : (Focused ? p.Accent : p.Border);
+                float outlineWidth = _dropHighlight ? 2.4f : (Focused ? 1.7f : 1f);
+                using (Pen border = new Pen(outlineColor, Ui.Sf(outlineWidth)))
+                {
+                    g.DrawPath(border, cardPath);
+                }
+            }
+        }
+
+        private void DrawHeader(Graphics g, ThemePalette p, Rectangle header)
+        {
+            int nameX = CheckX + HeaderBoxSize + Ui.S(14);
+            float box = HeaderBoxSize;
+            RectangleF selectBox = new RectangleF(CheckX, header.Y + (header.Height - box) / 2f, box, box);
+            bool all = _items.Count > 0 && _checkedItems.Count == _items.Count;
+            bool some = _checkedItems.Count > 0 && !all;
+            DrawCheckBox(g, p, selectBox, all, some, Ui.Sf(1.8f));
+
+            Color muted = p.TextSecondary;
+            Color active = p.Text;
+            Color nameColor = _sortColumn == "Name" ? active : muted;
+            Ui.DrawText(g, "Name", Ui.SmallStrong, nameColor, new RectangleF(nameX, header.Y, Math.Max(0, NameRight - nameX), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+            if (_sortColumn == "Name") DrawSortArrow(g, p, nameX + Ui.MeasureTextWidth("Name", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+
+            Color sizeColor = _sortColumn == "Size" ? active : muted;
+            float sizeLabelRight = SizeRight - (_sortColumn == "Size" ? Ui.S(12) : 0f);
+            Ui.DrawText(g, "Size", Ui.SmallStrong, sizeColor, new RectangleF(SizeX, header.Y, Math.Max(0, sizeLabelRight - SizeX), header.Height), StringAlignment.Far, StringAlignment.Center, true);
+            if (_sortColumn == "Size") DrawSortArrow(g, p, SizeRight - Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+
+            Color dateColor = _sortColumn == "Modified" ? active : muted;
+            Ui.DrawText(g, "Modified", Ui.SmallStrong, dateColor, new RectangleF(DateX, header.Y, Math.Max(0, RowRight - DateX - Ui.S(2)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+            if (_sortColumn == "Modified") DrawSortArrow(g, p, DateX + Ui.MeasureTextWidth("Modified", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+        }
+
+        private void DrawSortArrow(Graphics g, ThemePalette p, float x, float centerY, bool ascending)
+        {
+            float halfBase = Ui.Sf(4f);
+            float height = Ui.Sf(4.5f);
+            PointF[] points;
+            if (ascending)
+            {
+                points = new PointF[] { new PointF(x, centerY - height / 2f), new PointF(x + halfBase, centerY + height / 2f), new PointF(x - halfBase, centerY + height / 2f) };
+            }
+            else
+            {
+                points = new PointF[] { new PointF(x, centerY + height / 2f), new PointF(x + halfBase, centerY - height / 2f), new PointF(x - halfBase, centerY - height / 2f) };
+            }
+            using (SolidBrush brush = new SolidBrush(p.Accent)) g.FillPolygon(brush, points);
+        }
+
+        private void DrawRows(Graphics g, ThemePalette p, Rectangle body)
+        {
+            int rowHeight = RowHeight;
+            int first = _topRow;
+            for (int i = first; i < _view.Count; i++)
+            {
+                float y = body.Top + (i - first) * rowHeight;
+                if (y >= body.Bottom) break;
+                FileEntry entry = _view[i];
+                bool selected = entry == _selected;
+                bool isChecked = _checkedItems.Contains(entry);
+                bool hover = i == _hoverRow;
+                RectangleF rowRect = new RectangleF(CardRect.X + Ui.S(4), y + Ui.S(1), Math.Max(0, RowRight - (CardRect.X + Ui.S(4)) + Ui.S(3)), rowHeight - Ui.S(2));
+                if (selected)
+                {
+                    Ui.FillRounded(g, rowRect, Ui.Sf(8f), p.Selection);
+                }
+                else if (isChecked)
+                {
+                    Ui.FillRounded(g, rowRect, Ui.Sf(8f), p.CheckedRow);
+                }
+                else if (hover)
+                {
+                    Ui.FillRounded(g, rowRect, Ui.Sf(8f), p.Hover);
+                }
+
+                float boxSize = CheckBoxSize;
+                RectangleF checkRect = new RectangleF(CheckX, y + (rowHeight - boxSize) / 2f, boxSize, boxSize);
+                DrawCheckBox(g, p, checkRect, isChecked, false, Ui.Sf(1.9f));
+
+                float iconSize = Ui.Sf(22f);
+                float iconY = y + (rowHeight - iconSize) / 2f;
+                if (entry.IsDirectory)
+                {
+                    AppIcons.Draw(g, AppIcon.Folder, new RectangleF(NameX, iconY, iconSize, iconSize), p.Accent, 1.8f);
+                }
+                else
+                {
+                    AppIcons.Draw(g, AppIcon.File, new RectangleF(NameX, iconY, iconSize, iconSize), FileIconColor(entry.Name, p), 1.8f);
+                }
+
+                RectangleF nameRect = new RectangleF(NameTextX, y, Math.Max(0, NameRight - NameTextX), rowHeight);
+                Color nameColor = selected ? p.Text : p.Text;
+                Ui.DrawText(g, entry.Name, entry.IsDirectory ? Ui.BodyStrong : Ui.Body, nameColor, nameRect, StringAlignment.Near, StringAlignment.Center, true);
+
+                string sizeText = entry.IsDirectory ? Ui.Dash : Ui.FormatSize(entry.Size);
+                Ui.DrawText(g, sizeText, Ui.Small, p.TextSecondary, new RectangleF(SizeX, y, Math.Max(0, SizeRight - SizeX), rowHeight), StringAlignment.Far, StringAlignment.Center, true);
+                Ui.DrawText(g, Ui.FormatDate(entry.Modified), Ui.Small, p.TextSecondary, new RectangleF(DateX, y, Math.Max(0, RowRight - DateX), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
+
+                if (i < _view.Count - 1 && y + rowHeight < body.Bottom)
+                {
+                    using (Pen line = new Pen(Ui.WithAlpha(p.Border, 80), Ui.Sf(1f)))
+                    {
+                        g.DrawLine(line, CardRect.X + Ui.S(12), y + rowHeight, RowRight - Ui.S(2), y + rowHeight);
+                    }
+                }
+            }
+        }
+
+        private void DrawCheckBox(Graphics g, ThemePalette p, RectangleF rect, bool isChecked, bool partial, float stroke)
+        {
+            float radius = Ui.Sf(6f);
+            if (isChecked || partial)
+            {
+                Ui.DrawRounded(g, rect, radius, partial ? p.AccentSoft : p.Accent, p.Accent, stroke);
+                if (partial)
+                {
+                    using (Pen pen = new Pen(p.Accent, Ui.Sf(2.2f)))
+                    {
+                        pen.StartCap = LineCap.Round;
+                        pen.EndCap = LineCap.Round;
+                        g.DrawLine(pen, rect.X + rect.Width * 0.28f, rect.Y + rect.Height * 0.5f, rect.Right - rect.Width * 0.28f, rect.Y + rect.Height * 0.5f);
+                    }
+                }
+                else
+                {
+                    float icon = rect.Width * 0.68f;
+                    AppIcons.Draw(g, AppIcon.Check, new RectangleF(rect.X + (rect.Width - icon) / 2f, rect.Y + (rect.Height - icon) / 2f, icon, icon), p.AccentText, 2.7f);
+                }
+            }
+            else
+            {
+                Ui.DrawRounded(g, rect, radius, Ui.WithAlpha(p.Input, 80), p.BorderStrong, stroke);
+            }
+        }
+
+        private void DrawEmptyState(Graphics g, ThemePalette p, Rectangle body, string title, string hint, bool busy)
+        {
+            int centerX = body.X + body.Width / 2;
+            float iconSize = Ui.Sf(22f);
+            float circle = Ui.Sf(48f);
+            float blockHeight = circle + Ui.S(14) + Ui.S(28) + Ui.S(8) + (string.IsNullOrEmpty(hint) ? 0 : Ui.MeasureWrappedHeight(hint, Ui.Small, body.Width - Ui.S(64)));
+            float top = body.Y + Math.Max(Ui.S(12), (body.Height - blockHeight) / 2f);
+            if (body.Height > circle + Ui.S(20))
+            {
+                RectangleF circleRect = new RectangleF(centerX - circle / 2f, top, circle, circle);
+                using (SolidBrush brush = new SolidBrush(p.AccentSoft)) g.FillEllipse(brush, circleRect);
+                Color iconColor = busy ? p.TextSecondary : p.Accent;
+                AppIcons.Draw(g, busy ? AppIcon.Refresh : AppIcon.Folder, new RectangleF(centerX - iconSize / 2f, top + (circle - iconSize) / 2f, iconSize, iconSize), iconColor, 1.9f);
+                top += circle + Ui.S(14);
+            }
+            Ui.DrawText(g, title ?? "", Ui.Subheading, p.Text, new RectangleF(body.X + Ui.S(16), top, body.Width - Ui.S(32), Ui.S(26)), StringAlignment.Center, StringAlignment.Center, true);
+            top += Ui.S(30);
+            if (!string.IsNullOrEmpty(hint))
+            {
+                TextRenderer.DrawText(g, hint, Ui.Small, new Rectangle(body.X + Ui.S(32), (int)top, body.Width - Ui.S(64), body.Height - (int)(top - body.Y)),
+                    p.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        private static Color FileIconColor(string name, ThemePalette p)
+        {
+            string ext = (Path.GetExtension(name) ?? "").ToLowerInvariant();
+            switch (ext)
+            {
+                case ".pdf": return p.Danger;
+                case ".zip": case ".rar": case ".7z": case ".tar": case ".gz": return p.Warning;
+                case ".png": case ".jpg": case ".jpeg": case ".gif": case ".bmp": case ".webp": case ".svg": return p.Warning;
+                case ".xls": case ".xlsx": case ".csv": return p.Success;
+                case ".ppt": case ".pptx": return p.Danger;
+                case ".txt": case ".md": case ".doc": case ".docx": case ".rtf": return p.Accent;
+                case ".json": case ".xml": case ".html": case ".htm": case ".css": case ".js": case ".ts": case ".cs": case ".py": case ".php": case ".sql": return p.Accent;
+                default: return p.TextSecondary;
+            }
+        }
+
+        // ---------- hit testing and input ----------
+        private int RowAt(Point location)
+        {
+            if (_busy) return -1;
+            Rectangle body = BodyRect;
+            if (location.Y < body.Top || location.Y >= body.Bottom) return -1;
+            int index = _topRow + (location.Y - body.Top) / RowHeight;
+            if (index < 0 || index >= _view.Count) return -1;
+            return index;
+        }
+
+        private bool InRowCheckBox(RectangleF rowCheck, Point location)
+        {
+            return location.X >= rowCheck.X - Ui.S(10) && location.X <= rowCheck.Right + Ui.S(8)
+                && location.Y >= rowCheck.Y - Ui.S(4) && location.Y <= rowCheck.Bottom + Ui.S(4);
+        }
+
+        private bool InSelectAllBox(Point location)
+        {
+            Rectangle header = HeaderRect;
+            if (!header.Contains(location)) return false;
+            float box = HeaderBoxSize;
+            RectangleF rect = new RectangleF(CheckX, header.Y + (header.Height - box) / 2f, box, box);
+            return location.X >= CardRect.X + Ui.S(4) && location.X <= CheckX + box + Ui.S(14)
+                && location.Y >= rect.Y - Ui.S(8) && location.Y <= rect.Bottom + Ui.S(8);
+        }
+
+        private int HeaderColumnAt(Point location)
+        {
+            Rectangle header = HeaderRect;
+            if (!header.Contains(location)) return -1;
+            if (InSelectAllBox(location)) return 0;
+            int x = location.X;
+            if (x >= NameX - Ui.S(2) && x < SizeX - Ui.S(6)) return 1;
+            if (x >= SizeX - Ui.S(6) && x < DateX - Ui.S(6)) return 2;
+            if (x >= DateX - Ui.S(6)) return 3;
+            return -1;
+        }
+
+        private void MoveSelection(int direction)
+        {
+            if (_view.Count == 0) return;
+            int index = _selected == null ? -1 : _view.IndexOf(_selected);
+            if (index < 0)
+            {
+                index = direction >= 0 ? 0 : _view.Count - 1;
+            }
+            else
+            {
+                index += direction;
+                if (index < 0) index = 0;
+                if (index >= _view.Count) index = _view.Count - 1;
+            }
+            FileEntry next = _view[index];
+            bool changed = _selected != next;
+            _selected = next;
+            EnsureRowVisible(index);
+            Invalidate();
+            if (changed) RaiseSelectionChanged();
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Left || keyData == Keys.Right
+                || keyData == Keys.Home || keyData == Keys.End || keyData == Keys.PageUp || keyData == Keys.PageDown
+                || keyData == Keys.Enter || keyData == Keys.Space) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (_busy) return;
+            if (e.KeyCode == Keys.Up) { e.Handled = true; MoveSelection(-1); }
+            else if (e.KeyCode == Keys.Down) { e.Handled = true; MoveSelection(1); }
+            else if (e.KeyCode == Keys.Home) { e.Handled = true; if (_view.Count > 0) SetSelectionAndReveal(0); }
+            else if (e.KeyCode == Keys.End) { e.Handled = true; if (_view.Count > 0) SetSelectionAndReveal(_view.Count - 1); }
+            else if (e.KeyCode == Keys.PageUp) { e.Handled = true; MoveSelection(-Math.Max(1, VisibleRowCount - 1)); }
+            else if (e.KeyCode == Keys.PageDown) { e.Handled = true; MoveSelection(Math.Max(1, VisibleRowCount - 1)); }
+            else if (e.KeyCode == Keys.Space) { e.Handled = true; ToggleSelectedCheck(); }
+            else if (e.KeyCode == Keys.Enter) { e.Handled = true; ActivateSelected(); }
+            else if (e.Control && e.KeyCode == Keys.A) { e.Handled = true; SelectAll(); }
+        }
+
+        private void SetSelectionAndReveal(int index)
+        {
+            FileEntry next = _view[index];
+            bool changed = _selected != next;
+            _selected = next;
+            EnsureRowVisible(index);
+            Invalidate();
+            if (changed) RaiseSelectionChanged();
+        }
+
+        private void ToggleSelectedCheck()
+        {
+            if (_selected == null) return;
+            if (_checkedItems.Contains(_selected)) _checkedItems.Remove(_selected);
+            else _checkedItems.Add(_selected);
+            Invalidate();
+            RaiseCheckedChanged();
+        }
+
+        private void ActivateSelected()
+        {
+            if (_selected == null) return;
+            Action<FileEntry> handler = Activated;
+            if (handler != null) handler(_selected);
+        }
+
+        private void CheckAll()
+        {
+            bool all = _items.Count > 0 && _checkedItems.Count == _items.Count;
+            _checkedItems.Clear();
+            if (!all)
+            {
+                for (int i = 0; i < _view.Count; i++) _checkedItems.Add(_view[i]);
+            }
+            Invalidate();
+            RaiseCheckedChanged();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            CancelLongPress();
+            if (_hoverRow != -1)
+            {
+                _hoverRow = -1;
+                Invalidate();
+            }
+            Cursor = Cursors.Default;
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) CancelLongPress();
+            base.OnMouseUp(e);
+        }
+
+        private void ArmLongPress(Point location)
+        {
+            _longPressStart = location;
+            _longPressScreen = PointToScreen(location);
+            _longPressArmed = true;
+            _longPressTimer.Stop();
+            _longPressTimer.Start();
+        }
+
+        private void CancelLongPress()
+        {
+            _longPressArmed = false;
+            if (_longPressTimer != null) _longPressTimer.Stop();
+        }
+
+        private void OnLongPressTimer()
+        {
+            _longPressTimer.Stop();
+            if (!_longPressArmed) return;
+            if ((Control.MouseButtons & MouseButtons.Left) == 0)
+            {
+                _longPressArmed = false;
+                return;
+            }
+            Point current = PointToClient(Cursor.Position);
+            if (Math.Abs(current.X - _longPressStart.X) > Ui.S(10) || Math.Abs(current.Y - _longPressStart.Y) > Ui.S(10))
+            {
+                _longPressArmed = false;
+                return;
+            }
+            _longPressArmed = false;
+            foreach (Form open in Application.OpenForms)
+            {
+                if (open is MenuPopup) return;
+            }
+            Focus();
+            RaiseContextMenuRequested(_longPressScreen);
+        }
+
+        private void RaiseContextMenuRequested(Point screenPoint)
+        {
+            Action<Point> handler = ContextMenuRequested;
+            if (handler != null) handler(screenPoint);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_longPressArmed && (Math.Abs(e.X - _longPressStart.X) > Ui.S(10) || Math.Abs(e.Y - _longPressStart.Y) > Ui.S(10)))
+            {
+                CancelLongPress();
+            }
+            int row = RowAt(e.Location);
+            int headerColumn = HeaderColumnAt(e.Location);
+            if (row != _hoverRow)
+            {
+                _hoverRow = row;
+                Invalidate();
+            }
+            if (!_busy && (row >= 0 || headerColumn >= 0))
+            {
+                Cursor = Cursors.Hand;
+            }
+            else
+            {
+                Cursor = Cursors.Default;
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Right)
+            {
+                CancelLongPress();
+                Focus();
+                RaiseContextMenuRequested(PointToScreen(e.Location));
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            Focus();
+            if (e.Clicks == 1 && BodyRect.Contains(e.Location)) ArmLongPress(e.Location);
+            if (_busy) return;
+
+            if (HeaderRect.Contains(e.Location) && !BodyRect.Contains(e.Location))
+            {
+                int column = HeaderColumnAt(e.Location);
+                if (e.Clicks >= 2) return;
+                if (column == 0) { CheckAll(); }
+                else if (column == 1) ToggleSort("Name");
+                else if (column == 2) ToggleSort("Size");
+                else if (column == 3) ToggleSort("Modified");
+                return;
+            }
+
+            int index = RowAt(e.Location);
+            if (index < 0) return;
+            FileEntry entry = _view[index];
+            RectangleF checkRect = new RectangleF(CheckX, BodyRect.Top + (index - _topRow) * RowHeight + (RowHeight - CheckBoxSize) / 2f, CheckBoxSize, CheckBoxSize);
+            bool onCheckBox = InRowCheckBox(checkRect, e.Location);
+
+            if (e.Clicks >= 2)
+            {
+                if (!onCheckBox)
+                {
+                    bool changed = _selected != entry;
+                    _selected = entry;
+                    Invalidate();
+                    if (changed) RaiseSelectionChanged();
+                    Action<FileEntry> handler = Activated;
+                    if (handler != null) handler(entry);
+                }
+                return;
+            }
+
+            if (onCheckBox)
+            {
+                if (_checkedItems.Contains(entry)) _checkedItems.Remove(entry);
+                else _checkedItems.Add(entry);
+                bool selectionChanged = _selected != entry;
+                _selected = entry;
+                Invalidate();
+                if (selectionChanged) RaiseSelectionChanged();
+                RaiseCheckedChanged();
+            }
+            else
+            {
+                bool changed = _selected != entry;
+                _selected = entry;
+                Invalidate();
+                if (changed) RaiseSelectionChanged();
+            }
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (_busy) return;
+            int step = 3 * Math.Sign(e.Delta);
+            if (step == 0) return;
+            int next = _topRow - step;
+            if (next < 0) next = 0;
+            if (next > MaxTopRow) next = MaxTopRow;
+            if (next != _topRow)
+            {
+                _topRow = next;
+                _updatingScroll = true;
+                try
+                {
+                    if (_scrollBar.Visible) _scrollBar.Value = _topRow;
+                }
+                finally
+                {
+                    _updatingScroll = false;
+                }
+                _hoverRow = -1;
+                Invalidate();
+            }
+        }
+
+        private void RaiseSelectionChanged()
+        {
+            EventHandler handler = SelectionChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void RaiseCheckedChanged()
+        {
+            EventHandler handler = CheckedChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+    }
+}
