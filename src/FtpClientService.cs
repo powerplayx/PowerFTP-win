@@ -36,6 +36,7 @@ namespace PowerFTP
         private readonly SemaphoreSlim _transferSlots = new SemaphoreSlim(MaxConcurrentFileTransfers, MaxConcurrentFileTransfers);
         private bool _trustRegistered;
         private bool _disposed;
+        private volatile bool _mlsdUnavailable;
 
         private sealed class FolderTransferItem
         {
@@ -85,18 +86,16 @@ namespace PowerFTP
 
         public List<FileEntry> ListDirectory(string remoteDirectory, bool includeHidden, CancellationToken ct)
         {
-            // FtpWebRequest has no API for LIST options. Appending " -a" to the URI
-            // makes it send LIST -a, which many FTP servers use to include dotfiles.
-            // Without that, RMD fails on a folder whose remaining entries are hidden.
-            // Some servers reject LIST -a but expose hidden entries through MLSD, so
-            // merge an MLSD listing when it is available.
             if (!includeHidden) return ListDirectoryCore(remoteDirectory, false, ct);
 
+            // Always merge the normal listing. A server can accept LIST -a but return
+            // an empty or partial result, and the visible entries must never vanish
+            // just because hidden entries were requested.
             List<FileEntry> listEntries = null;
-            Exception firstError = null;
+            Exception listError = null;
             try
             {
-                listEntries = ListDirectoryCore(remoteDirectory, true, ct);
+                listEntries = ListDirectoryCore(remoteDirectory, false, ct);
             }
             catch (OperationCanceledException)
             {
@@ -104,34 +103,37 @@ namespace PowerFTP
             }
             catch (Exception ex)
             {
-                firstError = ex;
+                listError = ex;
             }
 
-            if (listEntries == null)
+            List<FileEntry> hiddenEntries = null;
+            try
             {
-                try
-                {
-                    listEntries = ListDirectoryCore(remoteDirectory, false, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    if (firstError == null) firstError = ex;
-                }
+                hiddenEntries = ListDirectoryCore(remoteDirectory, true, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                hiddenEntries = null;
             }
 
             List<FileEntry> mlsdEntries;
-            if (TryListDirectoryMlsd(remoteDirectory, ct, out mlsdEntries))
+            bool mlsdSucceeded = TryListDirectoryMlsd(remoteDirectory, ct, out mlsdEntries);
+
+            List<FileEntry> merged = new List<FileEntry>();
+            if (listEntries != null) merged = MergeDirectoryEntries(merged, listEntries);
+            if (hiddenEntries != null) merged = MergeDirectoryEntries(merged, hiddenEntries);
+            if (mlsdSucceeded) merged = MergeDirectoryEntries(merged, mlsdEntries);
+
+            if (listEntries == null && hiddenEntries == null && !mlsdSucceeded)
             {
-                if (listEntries == null) return mlsdEntries;
-                return MergeDirectoryEntries(listEntries, mlsdEntries);
+                if (listError != null) throw listError;
+                throw new IOException("The server returned no directory listing data.");
             }
-            if (listEntries != null) return listEntries;
-            if (firstError != null) throw firstError;
-            throw new IOException("The server returned no directory listing data.");
+            return merged;
         }
 
         private List<FileEntry> ListDirectoryCore(string remoteDirectory, bool includeHidden, CancellationToken ct)
@@ -177,6 +179,7 @@ namespace PowerFTP
         private bool TryListDirectoryMlsd(string remoteDirectory, CancellationToken ct, out List<FileEntry> entries)
         {
             entries = null;
+            if (_mlsdUnavailable) return false;
             try
             {
                 string normalized = NormalizeRemoteDirectory(remoteDirectory);
@@ -205,6 +208,22 @@ namespace PowerFTP
             catch (OperationCanceledException)
             {
                 throw;
+            }
+            catch (WebException web)
+            {
+                FtpWebResponse response = web.Response as FtpWebResponse;
+                if (response != null)
+                {
+                    FtpStatusCode status = FtpStatusCode.Undefined;
+                    try { status = response.StatusCode; } catch { }
+                    if (status == FtpStatusCode.CommandSyntaxError ||
+                        status == FtpStatusCode.ArgumentSyntaxError ||
+                        status == FtpStatusCode.CommandNotImplemented)
+                    {
+                        _mlsdUnavailable = true;
+                    }
+                }
+                return false;
             }
             catch (Exception)
             {
@@ -718,7 +737,11 @@ namespace PowerFTP
             Uri uri = BuildUri(normalizedRemoteDirectory, true);
             if (includeHidden)
             {
-                uri = new Uri(uri.AbsoluteUri + " -a", UriKind.Absolute);
+                // FtpWebRequest puts a space between the command and the path.
+                // The old " -a" suffix produced "LIST  -a"; vsftpd treats the
+                // leading space as a filename filter and returns an empty list.
+                // Appending "-a" to the directory URI produces "LIST -a".
+                uri = new Uri(uri.AbsoluteUri + "-a", UriKind.Absolute);
             }
             return CreateRequest(uri, WebRequestMethods.Ftp.ListDirectoryDetails);
         }

@@ -864,6 +864,23 @@ namespace PowerFTP.Tests
                         Equal(0, mlsdFailures.Count, "MLSD fallback hidden tree delete failures");
                         Assert(!Directory.Exists(mlsdTree), "MLSD fallback hidden tree should be deleted");
                         server.RejectListAForTest = false;
+
+                        string strictListTree = Path.Combine(root, "StrictListTree");
+                        Directory.CreateDirectory(Path.Combine(strictListTree, ".hidden-dir"));
+                        File.WriteAllText(Path.Combine(strictListTree, "visible.txt"), "visible");
+                        File.WriteAllText(Path.Combine(strictListTree, ".htaccess"), "hidden");
+                        File.WriteAllText(Path.Combine(strictListTree, ".hidden-dir", "deep.txt"), "deep");
+                        server.RejectMlsdForTest = true;
+                        server.StrictListOptionSyntaxForTest = true;
+                        List<FileEntry> strictWithHidden = service.ListDirectory("/StrictListTree", true, CancellationToken.None);
+                        Equal(3, strictWithHidden.Count, "strict LIST -a hidden listing count");
+                        Assert(strictWithHidden.Any(e => e.Name == ".htaccess" && e.IsHidden && !e.IsDirectory), "strict LIST -a should include hidden files");
+                        Assert(strictWithHidden.Any(e => e.Name == ".hidden-dir" && e.IsHidden && e.IsDirectory), "strict LIST -a should include hidden folders");
+                        List<string> strictFailures = service.DeleteRemoteDirectoryRecursive("/StrictListTree", null, CancellationToken.None);
+                        Equal(0, strictFailures.Count, "strict LIST -a hidden tree delete failures");
+                        Assert(!Directory.Exists(strictListTree), "strict LIST -a hidden tree should be deleted");
+                        server.StrictListOptionSyntaxForTest = false;
+                        server.RejectMlsdForTest = false;
                         server.HideDotFilesForTest = false;
                     }
 

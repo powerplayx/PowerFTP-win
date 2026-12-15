@@ -68,6 +68,11 @@ namespace PowerFTP
         internal bool HideDotFilesForTest { get; set; }
         // Test hook that emulates FTP servers which reject LIST -a but support MLSD.
         internal bool RejectListAForTest { get; set; }
+        // Test hook that emulates servers without MLSD support.
+        internal bool RejectMlsdForTest { get; set; }
+        // Test hook that emulates vsftpd's strict LIST option parsing. A leading
+        // space makes the whole argument a filter instead of an option.
+        internal bool StrictListOptionSyntaxForTest { get; set; }
 
         public int ClientCount
         {
@@ -477,7 +482,7 @@ namespace PowerFTP
                     _writer.WriteLine(" MDTM");
                     _writer.WriteLine(" PASV");
                     _writer.WriteLine(" EPSV");
-                    _writer.WriteLine(" MLSD");
+                    if (!_owner.RejectMlsdForTest) _writer.WriteLine(" MLSD");
                     _writer.WriteLine("211 End");
                     return true;
                 }
@@ -672,6 +677,11 @@ namespace PowerFTP
                 if (command == "MLSD")
                 {
                     if (!RequirePrivateData()) return true;
+                    if (_owner.RejectMlsdForTest)
+                    {
+                        Send("500 Unknown command.");
+                        return true;
+                    }
                     return HandleMlsd(arg);
                 }
                 if (command == "STOR")
@@ -868,6 +878,7 @@ namespace PowerFTP
             private bool HandleListing(bool namesOnly, string arg)
             {
                 string targetArg = arg;
+                bool leadingSpaceOption = targetArg.Length > 0 && targetArg[0] == ' ';
                 bool includeHidden = false;
                 if (targetArg.Length > 0)
                 {
@@ -885,6 +896,10 @@ namespace PowerFTP
                         pathParts.Add(tokens[i]);
                     }
                     targetArg = pathParts.Count == 0 ? "" : string.Join(" ", pathParts.ToArray());
+                }
+                if (leadingSpaceOption && _owner.StrictListOptionSyntaxForTest)
+                {
+                    includeHidden = false;
                 }
                 if (includeHidden && _owner.RejectListAForTest)
                 {
