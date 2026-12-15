@@ -504,12 +504,28 @@ namespace PowerFTP.Tests
 
                     string uploadPath = Path.Combine(local, "uploaded.txt");
                     File.WriteAllText(uploadPath, "uploaded content\n");
-                    service.UploadFile(uploadPath, "/uploaded.txt", null, CancellationToken.None);
+                    long uploadedBytes = 0;
+                    int uploadProgressCalls = 0;
+                    service.UploadFile(uploadPath, "/uploaded.txt", delegate(long count)
+                    {
+                        uploadedBytes += count;
+                        uploadProgressCalls++;
+                    }, CancellationToken.None);
+                    Equal(17L, uploadedBytes, "upload progress total");
+                    Assert(uploadProgressCalls > 0, "upload progress callback");
                     List<FileEntry> afterUpload = service.ListDirectory("/", CancellationToken.None);
                     Assert(afterUpload.Any(e => e.Name == "uploaded.txt" && e.Size == 17), "uploaded file missing or wrong size");
 
                     string downloadPath = Path.Combine(local, "readme-download.txt");
-                    service.DownloadFile("/readme.txt", downloadPath, null, CancellationToken.None);
+                    long downloadedBytes = 0;
+                    int downloadProgressCalls = 0;
+                    service.DownloadFile("/readme.txt", downloadPath, delegate(long count)
+                    {
+                        downloadedBytes += count;
+                        downloadProgressCalls++;
+                    }, CancellationToken.None);
+                    Equal(18L, downloadedBytes, "download progress total");
+                    Assert(downloadProgressCalls > 0, "download progress callback");
                     Equal("hello from server\n", File.ReadAllText(downloadPath), "downloaded content");
 
                     service.MakeDirectory("/newdir", CancellationToken.None);
