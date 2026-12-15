@@ -20,6 +20,7 @@ namespace PowerFTP.Tests
         {
             Console.WriteLine("PowerFTP core tests");
             Run("listing parser", TestListingParser);
+            Run("file extensions", TestFileExtensions);
             Run("remote paths", TestRemotePaths);
             Run("site storage and DPAPI", TestSiteStorage);
             Run("settings storage", TestSettingsStorage);
@@ -132,6 +133,28 @@ namespace PowerFTP.Tests
 
             Equal(0, ListingParser.Parse("").Count, "empty listing");
             Equal(0, ListingParser.Parse("total 0\r\n").Count, "total-only listing");
+        }
+
+        private static void TestFileExtensions()
+        {
+            Equal("txt", FileEntry.ExtractExtension("report.txt"), "simple extension");
+            Equal("gz", FileEntry.ExtractExtension("archive.tar.gz"), "last extension");
+            Equal("TXT", FileEntry.ExtractExtension("DATA.TXT"), "extension case preserved");
+            Equal("", FileEntry.ExtractExtension("README"), "file without extension");
+            Equal("", FileEntry.ExtractExtension(".gitignore"), "leading dot is not an extension");
+            Equal("", FileEntry.ExtractExtension("folder."), "trailing dot is not an extension");
+            Equal("", FileEntry.ExtractExtension(".."), "dot-only name");
+            Equal("b", FileEntry.ExtractExtension("file..b"), "empty middle segment");
+            Equal("pdf", FileEntry.ExtractExtension("report .pdf "), "extension with trailing space");
+
+            FileEntry file = new FileEntry();
+            file.Name = "report.pdf";
+            Equal("pdf", file.FileExtension, "file entry extension");
+
+            FileEntry directory = new FileEntry();
+            directory.Name = "folder.v1";
+            directory.IsDirectory = true;
+            Equal("", directory.FileExtension, "directory has no file extension");
         }
 
         private static void TestRemotePaths()
@@ -397,23 +420,30 @@ namespace PowerFTP.Tests
             Directory.CreateDirectory(dir);
             try
             {
-                TransferQueue queue = new TransferQueue(delegate { return null; });
-                File.WriteAllText(Path.Combine(dir, "a.bin"), "abc");
-                queue.Enqueue(TransferKind.UploadFile, Path.Combine(dir, "a.bin"), "/a.bin", "a.bin", 3);
-                queue.Enqueue(TransferKind.UploadFile, Path.Combine(dir, "missing.bin"), "/missing.bin", "missing.bin", 0);
-                WaitUntilIdle(queue, 10);
-                Equal(0, queue.CompletedInBatch, "completed batch count without a client");
-                Equal(2, queue.FailedInBatch, "failed batch count without a client");
-                List<TransferJob> jobs = queue.GetSnapshot();
-                Equal(TransferStatus.Failed, jobs[1].Status, "missing file status");
-                Assert(jobs[1].Error.Length > 0, "missing file error should be populated");
-                int retried = queue.RetryFailed();
-                Equal(2, retried, "retried count");
-                WaitUntilIdle(queue, 10);
-                Equal(0, queue.CompletedInBatch, "completed after retry without a client");
-                Equal(2, queue.FailedInBatch, "failed after retry without a client");
-                queue.ClearFinished();
-                Equal(0, queue.GetSnapshot().Count, "cleared count");
+                using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
+                {
+                    // Hold the worker at the client-provider gate until both jobs are queued.
+                    // Otherwise a fast worker can finish the first job and start a second batch
+                    // between the two Enqueue calls.
+                    TransferQueue queue = new TransferQueue(delegate { gate.Wait(); return null; });
+                    File.WriteAllText(Path.Combine(dir, "a.bin"), "abc");
+                    queue.Enqueue(TransferKind.UploadFile, Path.Combine(dir, "a.bin"), "/a.bin", "a.bin", 3);
+                    queue.Enqueue(TransferKind.UploadFile, Path.Combine(dir, "missing.bin"), "/missing.bin", "missing.bin", 0);
+                    gate.Set();
+                    WaitUntilIdle(queue, 10);
+                    Equal(0, queue.CompletedInBatch, "completed batch count without a client");
+                    Equal(2, queue.FailedInBatch, "failed batch count without a client");
+                    List<TransferJob> jobs = queue.GetSnapshot();
+                    Equal(TransferStatus.Failed, jobs[1].Status, "missing file status");
+                    Assert(jobs[1].Error.Length > 0, "missing file error should be populated");
+                    int retried = queue.RetryFailed();
+                    Equal(2, retried, "retried count");
+                    WaitUntilIdle(queue, 10);
+                    Equal(0, queue.CompletedInBatch, "completed after retry without a client");
+                    Equal(2, queue.FailedInBatch, "failed after retry without a client");
+                    queue.ClearFinished();
+                    Equal(0, queue.GetSnapshot().Count, "cleared count");
+                }
             }
             finally
             {

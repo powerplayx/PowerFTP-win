@@ -13,6 +13,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 ## Features
 
 - **Dual panes** — local and remote file lists, side by side in landscape and stacked top/bottom in portrait, with path boxes, Up, Refresh, and quick navigation.
+- **File Extension column** — both local and remote lists show a **File Extension** column with folder-aware values, and the column sorts like Name, Size, and Modified.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
 - **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
@@ -117,7 +118,7 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 - If nothing is checked, actions use the **highlighted row**. This keeps the app usable with a single tap on a file.
 - **New folder**, **Rename**, and **Delete** sit at the bottom of each pane and act on the checked items, or the highlighted item.
 - Deleting folders deletes their contents recursively after a confirmation prompt.
-- The **Name**, **Size**, and **Modified** column headers sort the list. Folders always stay above files.
+- The **Name**, **File Extension**, **Size**, and **Modified** column headers sort the list. Extensions are shown without the leading dot, folders show a dash, and folders always stay above files.
 - Local paths can be typed directly; remote paths are absolute FTP paths such as `/public_html/`. Press Enter to navigate.
 - With the remote pane visible, double-clicking a local file queues it for upload. In Explorer mode (remote pane hidden), double-clicking a local file opens it with its default Windows application.
 - Drag files or folders from Windows Explorer and drop them anywhere on the remote pane to upload them. The file list outlines in teal and shows **Drop to upload** while a valid drop is over the pane; folders upload recursively. If a dropped item already exists in the remote folder, you are asked before anything is overwritten. While disconnected, the pane does not accept drops.

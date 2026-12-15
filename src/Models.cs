@@ -65,6 +65,20 @@ namespace PowerFTP
         public long Size = 0;
         public DateTime Modified = DateTime.MinValue;
 
+        public string FileExtension
+        {
+            get { return IsDirectory ? "" : ExtractExtension(Name); }
+        }
+
+        public static string ExtractExtension(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return "";
+            string trimmed = fileName.TrimEnd(' ', '.');
+            int dot = trimmed.LastIndexOf('.');
+            if (dot <= 0 || dot >= trimmed.Length - 1) return "";
+            return trimmed.Substring(dot + 1).Trim();
+        }
+
         public FileEntry Clone()
         {
             return (FileEntry)MemberwiseClone();

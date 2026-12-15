@@ -154,11 +154,13 @@ namespace PowerFTP
 
         private int NameX { get { return CheckX + CheckBoxSize + Ui.S(12); } }
         private int NameTextX { get { return NameX + Ui.S(22) + Ui.S(10); } }
-        private int DateColumnWidth { get { return Ui.S(130); } }
-        private int SizeColumnWidth { get { return Ui.S(78); } }
+        private int DateColumnWidth { get { return Ui.S(100); } }
+        private int SizeColumnWidth { get { return Ui.S(70); } }
+        private int ExtensionColumnWidth { get { return Ui.S(92); } }
         private int DateX { get { return RowRight - DateColumnWidth; } }
         private int SizeX { get { return DateX - SizeColumnWidth; } }
-        private int NameRight { get { return SizeX - Ui.S(8); } }
+        private int ExtensionX { get { return SizeX - ExtensionColumnWidth; } }
+        private int NameRight { get { return ExtensionX - Ui.S(8); } }
         private int SizeRight { get { return DateX - Ui.S(10); } }
 
         // ---------- public API ----------
@@ -317,6 +319,10 @@ namespace PowerFTP
             {
                 result = a.Modified.CompareTo(b.Modified);
             }
+            else if (column == "Extension")
+            {
+                result = LogicalCompare(a.FileExtension, b.FileExtension);
+            }
             else
             {
                 result = LogicalCompare(a.Name, b.Name);
@@ -328,6 +334,7 @@ namespace PowerFTP
                 // Keep the tie-break by name ascending even when the primary sort is descending.
                 if (column == "Size" && a.Size == b.Size) return LogicalCompare(a.Name, b.Name);
                 if (column == "Modified" && a.Modified == b.Modified) return LogicalCompare(a.Name, b.Name);
+                if (column == "Extension" && LogicalCompare(a.FileExtension, b.FileExtension) == 0) return LogicalCompare(a.Name, b.Name);
             }
             return result;
         }
@@ -356,7 +363,7 @@ namespace PowerFTP
             else
             {
                 _sortColumn = column;
-                _sortAscending = column == "Name";
+                _sortAscending = column == "Name" || column == "Extension";
             }
             RebuildView();
             _topRow = Math.Min(_topRow, MaxTopRow);
@@ -521,6 +528,10 @@ namespace PowerFTP
             Ui.DrawText(g, "Name", Ui.SmallStrong, nameColor, new RectangleF(nameX, header.Y, Math.Max(0, NameRight - nameX), header.Height), StringAlignment.Near, StringAlignment.Center, true);
             if (_sortColumn == "Name") DrawSortArrow(g, p, nameX + Ui.MeasureTextWidth("Name", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
 
+            Color extensionColor = _sortColumn == "Extension" ? active : muted;
+            Ui.DrawText(g, "File Extension", Ui.SmallStrong, extensionColor, new RectangleF(ExtensionX, header.Y, Math.Max(0, SizeX - ExtensionX - Ui.S(6)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+            if (_sortColumn == "Extension") DrawSortArrow(g, p, ExtensionX + Ui.MeasureTextWidth("File Extension", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+
             Color sizeColor = _sortColumn == "Size" ? active : muted;
             float sizeLabelRight = SizeRight - (_sortColumn == "Size" ? Ui.S(12) : 0f);
             Ui.DrawText(g, "Size", Ui.SmallStrong, sizeColor, new RectangleF(SizeX, header.Y, Math.Max(0, sizeLabelRight - SizeX), header.Height), StringAlignment.Far, StringAlignment.Center, true);
@@ -594,6 +605,8 @@ namespace PowerFTP
 
                 string sizeText = entry.IsDirectory ? Ui.Dash : Ui.FormatSize(entry.Size);
                 Ui.DrawText(g, sizeText, Ui.Small, p.TextSecondary, new RectangleF(SizeX, y, Math.Max(0, SizeRight - SizeX), rowHeight), StringAlignment.Far, StringAlignment.Center, true);
+                string extensionText = string.IsNullOrEmpty(entry.FileExtension) ? Ui.Dash : entry.FileExtension;
+                Ui.DrawText(g, extensionText, Ui.Small, p.TextSecondary, new RectangleF(ExtensionX, y, Math.Max(0, SizeX - ExtensionX - Ui.S(10)), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
                 Ui.DrawText(g, Ui.FormatDate(entry.Modified), Ui.Small, p.TextSecondary, new RectangleF(DateX, y, Math.Max(0, RowRight - DateX), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
 
                 if (i < _view.Count - 1 && y + rowHeight < body.Bottom)
@@ -706,9 +719,10 @@ namespace PowerFTP
             if (!header.Contains(location)) return -1;
             if (InSelectAllBox(location)) return 0;
             int x = location.X;
-            if (x >= NameX - Ui.S(2) && x < SizeX - Ui.S(6)) return 1;
-            if (x >= SizeX - Ui.S(6) && x < DateX - Ui.S(6)) return 2;
-            if (x >= DateX - Ui.S(6)) return 3;
+            if (x >= NameX - Ui.S(2) && x < ExtensionX - Ui.S(6)) return 1;
+            if (x >= ExtensionX - Ui.S(6) && x < SizeX - Ui.S(6)) return 2;
+            if (x >= SizeX - Ui.S(6) && x < DateX - Ui.S(6)) return 3;
+            if (x >= DateX - Ui.S(6)) return 4;
             return -1;
         }
 
@@ -915,8 +929,9 @@ namespace PowerFTP
                 if (e.Clicks >= 2) return;
                 if (column == 0) { CheckAll(); }
                 else if (column == 1) ToggleSort("Name");
-                else if (column == 2) ToggleSort("Size");
-                else if (column == 3) ToggleSort("Modified");
+                else if (column == 2) ToggleSort("Extension");
+                else if (column == 3) ToggleSort("Size");
+                else if (column == 4) ToggleSort("Modified");
                 return;
             }
 
