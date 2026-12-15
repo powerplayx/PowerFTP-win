@@ -80,6 +80,7 @@ namespace PowerFTP
             FileEntry entry = new FileEntry();
             entry.Name = name;
             entry.IsDirectory = type == "d";
+            entry.IsHidden = name.StartsWith(".", StringComparison.Ordinal);
             entry.Size = entry.IsDirectory ? 0 : size;
             entry.Modified = modified;
             entry.Permission = type + match.Groups["perms"].Value + match.Groups["modeSuffix"].Value;
@@ -106,6 +107,7 @@ namespace PowerFTP
             FileEntry entry = new FileEntry();
             entry.Name = name;
             entry.IsDirectory = isDirectory;
+            entry.IsHidden = name.StartsWith(".", StringComparison.Ordinal);
             entry.Size = size;
             entry.Modified = modified;
             return entry;

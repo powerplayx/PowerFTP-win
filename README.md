@@ -17,6 +17,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Remote permissions and owner** — the remote pane adds **Permission** and **Owner** columns parsed from Unix-style FTP listings, with dashes for DOS/IIS listings.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
+- **Hidden files** — a remembered **Show hidden files** check box in the header reveals local hidden items and remote dotfiles; hidden names and icons are drawn in a distinct purple so they are easy to recognize.
 - **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
@@ -32,7 +33,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **HiDPI and keyboard support** — the layout scales with the system DPI; Tab, arrow keys, Space, and Enter work throughout.
 - **MSI installer** — branded setup wizard, per-user install without admin rights, Start Menu and Desktop shortcuts, upgrade handling, and clean uninstall.
 
-More screenshots: [portrait layout](docs/screenshots/portrait-dark.png), [Explorer mode](docs/screenshots/explorer-mode.png), [Serve mode](docs/screenshots/serve-mode.png), [folder tree](docs/screenshots/folder-tree.png), [site manager](docs/screenshots/sites-manager.png), [site editor](docs/screenshots/site-editor.png), [queue](docs/screenshots/queue.png), [export options](docs/screenshots/export-options.png).
+More screenshots: [hidden files](docs/screenshots/hidden-files.png), [portrait layout](docs/screenshots/portrait-dark.png), [Explorer mode](docs/screenshots/explorer-mode.png), [Serve mode](docs/screenshots/serve-mode.png), [folder tree](docs/screenshots/folder-tree.png), [site manager](docs/screenshots/sites-manager.png), [site editor](docs/screenshots/site-editor.png), [queue](docs/screenshots/queue.png), [export options](docs/screenshots/export-options.png).
 
 ## Requirements
 
@@ -125,6 +126,9 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 - With the remote pane visible, double-clicking a local file queues it for upload. In Explorer mode (remote pane hidden), double-clicking a local file opens it with its default Windows application.
 - Drag files or folders from Windows Explorer and drop them anywhere on the remote pane to upload them. The file list outlines in teal and shows **Drop to upload** while a valid drop is over the pane; folders upload recursively. If a dropped item already exists in the remote folder, you are asked before anything is overwritten. While disconnected, the pane does not accept drops.
 - Drop files or folders from Windows Explorer onto the local pane to copy them into the current local folder. The list outlines and shows **Drop to copy**; the source items remain where they are. Folders copy recursively, including empty folders. Symbolic links and junctions are skipped. Copying a folder into itself, onto an incompatible existing item, or dropping two items with the same name is refused with a message. Existing local names ask before overwriting. Local drops work in dual-pane and Explorer modes.
+- Use the **Show hidden files** check box in the header to show or hide hidden entries in both panes. Remote dotfiles are requested with `LIST -a`; locally, names beginning with a dot and items with the Windows Hidden or System attribute count as hidden. Hidden names and icons use a distinct purple color so they stand out from ordinary files.
+
+![Hidden files shown in purple](docs/screenshots/hidden-files.png)
 
 ## Transfers and progress
 

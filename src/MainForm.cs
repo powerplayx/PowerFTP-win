@@ -33,6 +33,7 @@ namespace PowerFTP
         private bool _remoteOpBusy;
         private bool _closing;
         private bool _showRemotePane = true;
+        private bool _showHiddenFiles;
         private FilePane _activePane;
         private bool _layingOut;
         private int _lastCompletionSerial;
@@ -55,6 +56,7 @@ namespace PowerFTP
             if (!string.IsNullOrEmpty(_storage.LastError)) _startupWarning = _storage.LastError;
             ThemeManager.SetTheme(_settings.Theme);
             _showRemotePane = _settings.ShowRemotePane;
+            _showHiddenFiles = _settings.ShowHiddenFiles;
             _currentSite = FindSite(_settings.LastSiteId);
             if (_currentSite == null && _sites.Count > 0) _currentSite = _sites[0];
             _localPath = DetermineLocalStart();
@@ -86,12 +88,14 @@ namespace PowerFTP
             _content.Controls.Add(_remotePane);
             _content.Controls.Add(_rail);
 
+            _header.ShowHiddenFiles = _showHiddenFiles;
             _header.SitePickerClicked += OnSitePickerClicked;
             _header.ConnectClicked += OnConnectClicked;
             _header.ManageSitesClicked += OnManageSitesClicked;
             _header.ExportClicked += OnExportClicked;
             _header.RemoteToggleClicked += OnRemoteToggleClicked;
             _header.ThemeChanged += OnThemeChanged;
+            _header.ShowHiddenChanged += OnShowHiddenChanged;
 
             _localPane.UpClicked += OnLocalUpClicked;
             _localPane.RefreshClicked += OnLocalRefreshClicked;
@@ -511,6 +515,7 @@ namespace PowerFTP
             _settings.LastSiteId = _currentSite != null ? _currentSite.Id : "";
             _settings.Maximized = WindowState == FormWindowState.Maximized;
             _settings.ShowRemotePane = _showRemotePane;
+            _settings.ShowHiddenFiles = _showHiddenFiles;
             Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             if (bounds.Width >= 300 && bounds.Height >= 300)
             {
@@ -656,6 +661,20 @@ namespace PowerFTP
             RefreshTheme();
             if (_serveForm != null && !_serveForm.IsDisposed) _serveForm.RefreshTheme();
             SaveSettingsSafe();
+        }
+
+        private async void OnShowHiddenChanged(object sender, EventArgs e)
+        {
+            bool show = _header.ShowHiddenFiles;
+            if (show == _showHiddenFiles) return;
+            _showHiddenFiles = show;
+            _settings.ShowHiddenFiles = show;
+            SaveSettingsSafe();
+            SetStatus(show ? "Showing hidden files." : "Hiding hidden files.", StatusTone.Normal);
+            while (_loadingLocal || _loadingRemote) await Task.Delay(50);
+            if (_closing) return;
+            await LoadLocalAsync(_localPath, false, false);
+            if (!_closing && _connected && _client != null) await LoadRemoteAsync(_remotePath, false);
         }
 
         private void OnServeClicked(object sender, EventArgs e)
@@ -914,10 +933,12 @@ namespace PowerFTP
             if (announce && !_queue.IsBusy) SetStatus("Reading local folder...", StatusTone.Busy);
             try
             {
+                bool showHidden = _showHiddenFiles;
                 List<FileEntry> entries = await Task.Run(delegate { return EnumerateLocal(full); });
                 if (_closing) return false;
                 _localPane.List.SetBusy(false);
                 _localPane.SetEmptyState("This folder is empty", "Use New folder to create something here.");
+                entries = FilterHiddenEntries(entries, showHidden);
                 _localPane.List.SetItems(entries);
                 _settings.LocalPath = full;
                 if (persist) SaveSettingsSafe();
@@ -965,7 +986,9 @@ namespace PowerFTP
                 {
                     FileEntry entry = new FileEntry();
                     entry.Name = info.Name;
-                    entry.IsDirectory = (info.Attributes & FileAttributes.Directory) != 0;
+                    FileAttributes attributes = info.Attributes;
+                    entry.IsDirectory = (attributes & FileAttributes.Directory) != 0;
+                    entry.IsHidden = FileEntry.IsLocalHidden(info.Name, attributes);
                     if (!entry.IsDirectory)
                     {
                         FileInfo file = info as FileInfo;
@@ -979,6 +1002,17 @@ namespace PowerFTP
                 }
             }
             return entries;
+        }
+
+        private static List<FileEntry> FilterHiddenEntries(List<FileEntry> entries, bool showHidden)
+        {
+            if (showHidden) return entries;
+            List<FileEntry> visible = new List<FileEntry>(entries.Count);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (!entries[i].IsHidden) visible.Add(entries[i]);
+            }
+            return visible;
         }
 
         private void OnLocalUpClicked(object sender, EventArgs e)
@@ -1301,10 +1335,12 @@ namespace PowerFTP
             _remotePane.List.SetItems(new List<FileEntry>());
             try
             {
-                List<FileEntry> entries = await Task.Run(delegate { return client.ListDirectory(normalized, CancellationToken.None); });
+                bool showHidden = _showHiddenFiles;
+                List<FileEntry> entries = await Task.Run(delegate { return client.ListDirectory(normalized, showHidden, CancellationToken.None); });
                 if (_closing || _client != client) return false;
                 _remotePane.List.SetBusy(false);
                 _remotePane.SetEmptyState("This folder is empty", "Upload files or create a folder to get started.");
+                entries = FilterHiddenEntries(entries, showHidden);
                 _remotePane.List.SetItems(entries);
                 _remotePane.SetPath(normalized);
                 if (announce && !_queue.IsBusy)

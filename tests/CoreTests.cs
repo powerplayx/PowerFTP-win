@@ -21,6 +21,7 @@ namespace PowerFTP.Tests
             Console.WriteLine("PowerFTP core tests");
             Run("listing parser", TestListingParser);
             Run("file extensions", TestFileExtensions);
+            Run("hidden file rules", TestHiddenFileRules);
             Run("remote paths", TestRemotePaths);
             Run("site storage and DPAPI", TestSiteStorage);
             Run("settings storage", TestSettingsStorage);
@@ -111,10 +112,11 @@ namespace PowerFTP.Tests
                 "-rw-r--r-- 1 1000 1000 4321 Jan 02 2024 file with spaces.txt\r\n" +
                 "01-02-24  03:04PM       <DIR>          Docs\r\n" +
                 "01-02-2024  03:04PM              9876 report.pdf\r\n" +
+                "-rw-r--r--    1 ftp      ftp          2048 Jan 02 12:34 .env\r\n" +
                 "garbage line that should be ignored\r\n";
 
             List<FileEntry> entries = ListingParser.Parse(listing);
-            Equal(6, entries.Count, "entry count");
+            Equal(7, entries.Count, "entry count");
             Equal("readme.txt", entries[0].Name, "unix file name");
             Equal(false, entries[0].IsDirectory, "unix file is not directory");
             Equal(1234L, entries[0].Size, "unix file size");
@@ -136,6 +138,9 @@ namespace PowerFTP.Tests
             Equal(15, entries[5].Modified.Hour, "DOS PM time");
             Equal("", entries[5].Permission, "DOS permission unavailable");
             Equal("", entries[5].Owner, "DOS owner unavailable");
+            Equal(".env", entries[6].Name, "hidden dot file name");
+            Equal(true, entries[6].IsHidden, "hidden dot file flag");
+            Equal(false, entries[0].IsHidden, "normal file is not hidden");
 
             Equal(0, ListingParser.Parse("").Count, "empty listing");
             Equal(0, ListingParser.Parse("total 0\r\n").Count, "total-only listing");
@@ -171,6 +176,15 @@ namespace PowerFTP.Tests
             directory.Name = "folder.v1";
             directory.IsDirectory = true;
             Equal("", directory.FileExtension, "directory has no file extension");
+        }
+
+        private static void TestHiddenFileRules()
+        {
+            Equal(true, FileEntry.IsLocalHidden(".env", FileAttributes.Normal), "dotfile is hidden");
+            Equal(true, FileEntry.IsLocalHidden("secret.txt", FileAttributes.Hidden), "hidden attribute");
+            Equal(true, FileEntry.IsLocalHidden("system.dat", FileAttributes.System), "system attribute");
+            Equal(false, FileEntry.IsLocalHidden("normal.txt", FileAttributes.Normal), "normal file is visible");
+            Equal(false, FileEntry.IsLocalHidden("", FileAttributes.Normal), "empty name is visible");
         }
 
         private static void TestRemotePaths()
@@ -248,6 +262,7 @@ namespace PowerFTP.Tests
                 settings.WindowHeight = 760;
                 settings.Maximized = true;
                 settings.ShowRemotePane = false;
+                settings.ShowHiddenFiles = true;
                 settings.ServeRoot = "C:\\Inbox";
                 settings.ServeUsername = "receiver";
                 settings.ServePassword = "server-secret";
@@ -262,6 +277,7 @@ namespace PowerFTP.Tests
                 Equal(760, loaded.WindowHeight, "height");
                 Equal(true, loaded.Maximized, "maximized");
                 Equal(false, loaded.ShowRemotePane, "remote pane visibility");
+                Equal(true, loaded.ShowHiddenFiles, "hidden files visibility");
                 Equal("C:\\Inbox", loaded.ServeRoot, "serve root");
                 Equal("receiver", loaded.ServeUsername, "serve username");
                 Equal("server-secret", loaded.ServePassword, "serve password");
@@ -276,6 +292,7 @@ namespace PowerFTP.Tests
                     "{\"Theme\":\"dark\",\"LastSiteId\":\"\",\"LocalPath\":\"\",\"WindowWidth\":1400,\"WindowHeight\":840,\"Maximized\":false}");
                 AppSettings legacy = storage.LoadSettings();
                 Equal(true, legacy.ShowRemotePane, "legacy remote pane visibility default");
+                Equal(false, legacy.ShowHiddenFiles, "legacy hidden files visibility default");
                 Equal("", legacy.ServeUsername, "legacy serve username default");
                 Equal(2121, legacy.ServePort, "legacy serve port default");
                 Equal(true, legacy.ServeUseTls, "legacy serve TLS default");
@@ -752,6 +769,10 @@ namespace PowerFTP.Tests
                         List<FileEntry> normalHidden = service.ListDirectory("/HiddenTree", CancellationToken.None);
                         Equal(1, normalHidden.Count, "hidden listing count without -a");
                         Equal("visible.txt", normalHidden[0].Name, "only the visible file is listed without -a");
+                        List<FileEntry> withHidden = service.ListDirectory("/HiddenTree", true, CancellationToken.None);
+                        Equal(3, withHidden.Count, "hidden listing count with -a");
+                        Assert(withHidden.Any(e => e.Name == ".htaccess" && e.IsHidden && !e.IsDirectory), "hidden dot file should be included and marked");
+                        Assert(withHidden.Any(e => e.Name == ".hidden-dir" && e.IsHidden && e.IsDirectory), "hidden dot folder should be included and marked");
                         List<string> hiddenFailures = service.DeleteRemoteDirectoryRecursive("/HiddenTree", null, CancellationToken.None);
                         Equal(0, hiddenFailures.Count, "hidden remote tree delete failures");
                         Assert(!Directory.Exists(hiddenTree), "hidden remote tree should be deleted");

@@ -677,15 +677,16 @@ namespace PowerFTP
                 float iconY = y + (rowHeight - iconSize) / 2f;
                 if (entry.IsDirectory)
                 {
-                    AppIcons.Draw(g, AppIcon.Folder, new RectangleF(NameX, iconY, iconSize, iconSize), p.Accent, 1.8f);
+                    AppIcons.Draw(g, AppIcon.Folder, new RectangleF(NameX, iconY, iconSize, iconSize), entry.IsHidden ? p.Hidden : p.Accent, 1.8f);
                 }
                 else
                 {
-                    AppIcons.Draw(g, AppIcon.File, new RectangleF(NameX, iconY, iconSize, iconSize), FileIconColor(entry.Name, p), 1.8f);
+                    Color iconColor = entry.IsHidden ? p.Hidden : FileIconColor(entry.Name, p);
+                    AppIcons.Draw(g, AppIcon.File, new RectangleF(NameX, iconY, iconSize, iconSize), iconColor, 1.8f);
                 }
 
                 RectangleF nameRect = new RectangleF(NameTextX, y, Math.Max(0, NameRight - NameTextX), rowHeight);
-                Color nameColor = selected ? p.Text : p.Text;
+                Color nameColor = entry.IsHidden ? p.Hidden : p.Text;
                 Ui.DrawText(g, entry.Name, entry.IsDirectory ? Ui.BodyStrong : Ui.Body, nameColor, nameRect, StringAlignment.Near, StringAlignment.Center, true);
 
                 if (ShowExtensionColumn)

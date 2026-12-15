@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 
 namespace PowerFTP
 {
@@ -51,6 +52,7 @@ namespace PowerFTP
         public int WindowHeight = 840;
         public bool Maximized = false;
         public bool ShowRemotePane = true;
+        public bool ShowHiddenFiles = false;
         public string ServeRoot = "";
         public string ServeUsername = "";
         public string ServePassword = "";
@@ -62,6 +64,7 @@ namespace PowerFTP
     {
         public string Name = "";
         public bool IsDirectory = false;
+        public bool IsHidden = false;
         public long Size = 0;
         public DateTime Modified = DateTime.MinValue;
         public string Permission = "";
@@ -70,6 +73,12 @@ namespace PowerFTP
         public string FileExtension
         {
             get { return IsDirectory ? "" : ExtractExtension(Name); }
+        }
+
+        public static bool IsLocalHidden(string name, FileAttributes attributes)
+        {
+            if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return true;
+            return !string.IsNullOrEmpty(name) && name.StartsWith(".", StringComparison.Ordinal);
         }
 
         public static string ExtractExtension(string fileName)

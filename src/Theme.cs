@@ -18,6 +18,7 @@ namespace PowerFTP
         public Color Text;
         public Color TextSecondary;
         public Color TextMuted;
+        public Color Hidden;
         public Color Accent;
         public Color AccentHover;
         public Color AccentText;
@@ -65,6 +66,7 @@ namespace PowerFTP
             Dark.Text = ColorTranslator.FromHtml("#EAF2FF");
             Dark.TextSecondary = ColorTranslator.FromHtml("#A0B3CE");
             Dark.TextMuted = ColorTranslator.FromHtml("#7186A4");
+            Dark.Hidden = ColorTranslator.FromHtml("#D7C4FF");
             Dark.Accent = ColorTranslator.FromHtml("#22C7B8");
             Dark.AccentHover = ColorTranslator.FromHtml("#3CDDCE");
             Dark.AccentText = ColorTranslator.FromHtml("#03211E");
@@ -98,6 +100,7 @@ namespace PowerFTP
             Light.Text = ColorTranslator.FromHtml("#102136");
             Light.TextSecondary = ColorTranslator.FromHtml("#53657E");
             Light.TextMuted = ColorTranslator.FromHtml("#8291A6");
+            Light.Hidden = ColorTranslator.FromHtml("#6A4CA8");
             Light.Accent = ColorTranslator.FromHtml("#0C8F86");
             Light.AccentHover = ColorTranslator.FromHtml("#0A7B73");
             Light.AccentText = ColorTranslator.FromHtml("#FFFFFF");

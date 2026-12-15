@@ -460,6 +460,166 @@ namespace PowerFTP
         }
     }
 
+    public sealed class CheckBoxEx : Control, IThemed
+    {
+        private bool _checked;
+        private bool _hover;
+
+        public event EventHandler CheckedChanged;
+
+        public CheckBoxEx()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            SetStyle(ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, false);
+            TabStop = true;
+            Height = Ui.S(44);
+            Width = Ui.S(200);
+            Font = Ui.BodyStrong;
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.CheckButton;
+            BackColor = ThemeManager.Current.Window;
+        }
+
+        public override string Text
+        {
+            get { return base.Text; }
+            set
+            {
+                base.Text = value ?? "";
+                AccessibleName = base.Text;
+                Invalidate();
+            }
+        }
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked == value) return;
+                _checked = value;
+                Invalidate();
+                OnCheckedChanged(EventArgs.Empty);
+            }
+        }
+
+        public int PreferredWidth
+        {
+            get { return Ui.S(2) + Ui.S(20) + Ui.S(8) + Ui.MeasureTextWidth(Text, Font) + Ui.S(4); }
+        }
+
+        public void ApplyTheme()
+        {
+            BackColor = ThemeManager.Current.Window;
+            Invalidate();
+        }
+
+        private void OnCheckedChanged(EventArgs e)
+        {
+            EventHandler handler = CheckedChanged;
+            if (handler != null) handler(this, e);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || !Enabled) return;
+            Focus();
+            Checked = !Checked;
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Space) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!Enabled) return;
+            if (e.KeyCode == Keys.Space)
+            {
+                e.Handled = true;
+                Checked = !Checked;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            ThemePalette p = ThemeManager.Current;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            float box = Ui.Sf(20f);
+            RectangleF boxRect = new RectangleF(Ui.Sf(2f), (Height - box) / 2f, box, box);
+            float radius = Ui.Sf(5f);
+            if (_checked)
+            {
+                Color fill = Enabled ? p.Accent : p.Track;
+                Color edge = Enabled ? p.Accent : p.BorderStrong;
+                Ui.DrawRounded(g, boxRect, radius, fill, edge, Ui.Sf(1.6f));
+                float icon = box * 0.68f;
+                AppIcons.Draw(g, AppIcon.Check,
+                    new RectangleF(boxRect.X + (box - icon) / 2f, boxRect.Y + (box - icon) / 2f, icon, icon),
+                    Enabled ? p.AccentText : p.TextMuted, 2.7f);
+            }
+            else
+            {
+                Ui.DrawRounded(g, boxRect, radius, Ui.WithAlpha(p.Input, 80),
+                    Enabled ? (_hover ? p.BorderStrong : p.Border) : p.Border, Ui.Sf(1.6f));
+            }
+
+            float textX = boxRect.Right + Ui.Sf(8f);
+            Ui.DrawText(g, Text, Font, Enabled ? p.Text : p.TextMuted,
+                new RectangleF(textX, 0f, Math.Max(0f, Width - textX), Height),
+                StringAlignment.Near, StringAlignment.Center, true);
+
+            if (Focused && Enabled)
+            {
+                using (Pen pen = new Pen(p.Accent, Ui.Sf(1.6f)))
+                {
+                    g.DrawPath(pen, Ui.RoundedRect(new RectangleF(boxRect.X - Ui.Sf(3f), boxRect.Y - Ui.Sf(3f), boxRect.Width + Ui.Sf(6f), boxRect.Height + Ui.Sf(6f)), Ui.Sf(8f)));
+                }
+            }
+        }
+    }
+
     public sealed class TextInput : Control, IThemed
     {
         private const int EmSetCueBanner = 0x1501;

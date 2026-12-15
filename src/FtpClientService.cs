@@ -68,14 +68,15 @@ namespace PowerFTP
 
         public List<FileEntry> ListDirectory(string remoteDirectory, CancellationToken ct)
         {
-            return ListDirectoryCore(remoteDirectory, false, ct);
+            return ListDirectory(remoteDirectory, false, ct);
         }
 
-        private List<FileEntry> ListDirectoryForDelete(string remoteDirectory, CancellationToken ct)
+        public List<FileEntry> ListDirectory(string remoteDirectory, bool includeHidden, CancellationToken ct)
         {
             // FtpWebRequest has no API for LIST options. Appending " -a" to the URI
             // makes it send LIST -a, which many FTP servers use to include dotfiles.
             // Without that, RMD fails on a folder whose remaining entries are hidden.
+            if (!includeHidden) return ListDirectoryCore(remoteDirectory, false, ct);
             try
             {
                 return ListDirectoryCore(remoteDirectory, true, ct);
@@ -438,7 +439,7 @@ namespace PowerFTP
             List<FileEntry> entries;
             try
             {
-                entries = ListDirectoryForDelete(remoteDirectory, ct);
+                entries = ListDirectory(remoteDirectory, true, ct);
             }
             catch (OperationCanceledException)
             {

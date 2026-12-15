@@ -11,6 +11,7 @@ namespace PowerFTP
         private readonly FlatButton _connectButton;
         private readonly FlatButton _sitesButton;
         private readonly FlatButton _exportButton;
+        private readonly CheckBoxEx _showHiddenCheck;
         private readonly FlatButton _remoteToggle;
         private readonly ThemeToggle _themeToggle;
         private bool _connected;
@@ -23,6 +24,7 @@ namespace PowerFTP
         public event EventHandler ExportClicked;
         public event EventHandler RemoteToggleClicked;
         public event EventHandler ThemeChanged;
+        public event EventHandler ShowHiddenChanged;
 
         public HeaderBar()
         {
@@ -94,6 +96,17 @@ namespace PowerFTP
             };
             Controls.Add(_exportButton);
 
+            _showHiddenCheck = new CheckBoxEx();
+            _showHiddenCheck.Text = "Show hidden files";
+            _showHiddenCheck.Height = Ui.S(46);
+            _showHiddenCheck.BackColor = ThemeManager.Current.Window;
+            _showHiddenCheck.CheckedChanged += delegate
+            {
+                EventHandler h = ShowHiddenChanged;
+                if (h != null) h(this, EventArgs.Empty);
+            };
+            Controls.Add(_showHiddenCheck);
+
             _remoteToggle = new FlatButton();
             _remoteToggle.Style = ButtonStyle.Primary;
             _remoteToggle.Text = "Remote";
@@ -131,6 +144,7 @@ namespace PowerFTP
             _connectButton.BackColor = p.Window;
             _sitesButton.BackColor = p.Window;
             _exportButton.BackColor = p.Window;
+            _showHiddenCheck.BackColor = p.Window;
             _remoteToggle.BackColor = p.Window;
             _themeToggle.BackColor = p.Window;
             Invalidate();
@@ -139,6 +153,16 @@ namespace PowerFTP
         public Control SitePickerAnchor
         {
             get { return _sitePicker; }
+        }
+
+        public bool ShowHiddenFiles
+        {
+            get { return _showHiddenCheck.Checked; }
+            set
+            {
+                if (_showHiddenCheck.Checked == value) return;
+                _showHiddenCheck.Checked = value;
+            }
         }
 
         public void SetSiteLabel(string siteName, bool hasSites)
@@ -190,15 +214,17 @@ namespace PowerFTP
 
         private static bool IsCompactWidth(int width)
         {
-            // The header needs a little extra room for the Remote toggle beside the theme switch.
-            return width < Ui.S(1160);
+            // The header needs room for the Remote toggle, theme switch, and hidden-files check box.
+            return width < Ui.S(1340);
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
             if (_sitePicker == null || _connectButton == null || _sitesButton == null || _exportButton == null
-                || _remoteToggle == null || _themeToggle == null) return;
+                || _showHiddenCheck == null || _remoteToggle == null || _themeToggle == null) return;
+
+            _showHiddenCheck.Font = IsCompactWidth(Width) ? Ui.Body : Ui.BodyStrong;
 
             if (IsCompactWidth(Width))
             {
@@ -209,6 +235,12 @@ namespace PowerFTP
                 _themeToggle.SetBounds(themeX, Ui.S(8), themeWidth, themeHeight);
                 int remoteWidth = Ui.S(88);
                 _remoteToggle.SetBounds(Math.Max(pad, themeX - Ui.S(8) - remoteWidth), Ui.S(8), remoteWidth, themeHeight);
+                int checkWidth = _showHiddenCheck.PreferredWidth;
+                int compactTitleX = Ui.S(12) + Ui.S(36) + Ui.S(10);
+                int checkX = compactTitleX + Ui.MeasureTextWidth("PowerFTP", Ui.Title) + Ui.S(18);
+                int maxCheckX = _remoteToggle.Left - Ui.S(10) - checkWidth;
+                if (checkX > maxCheckX) checkX = Math.Max(Ui.S(12), maxCheckX);
+                _showHiddenCheck.SetBounds(checkX, Ui.S(8), checkWidth, themeHeight);
 
                 int rowY = Ui.S(56);
                 int buttonHeight = Ui.S(46);
@@ -240,6 +272,8 @@ namespace PowerFTP
             _exportButton.SetBounds(_sitesButton.Right + Ui.S(8), buttonY, Ui.S(102), Ui.S(46));
             _themeToggle.SetBounds(Width - Ui.S(20) - Ui.S(164), buttonY, Ui.S(164), Ui.S(46));
             _remoteToggle.SetBounds(_themeToggle.Left - Ui.S(8) - Ui.S(88), buttonY, Ui.S(88), Ui.S(46));
+            int hiddenWidth = _showHiddenCheck.PreferredWidth;
+            _showHiddenCheck.SetBounds(_remoteToggle.Left - Ui.S(12) - hiddenWidth, buttonY, hiddenWidth, Ui.S(46));
         }
 
         protected override void OnPaint(PaintEventArgs e)
