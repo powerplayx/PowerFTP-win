@@ -15,7 +15,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Dual panes** — local and remote file lists, side by side in landscape and stacked top/bottom in portrait, with path boxes, Up, Refresh, and quick navigation.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
-- **Serve mode** — built-in lightweight FTP server for receiving files from another PC: choose the receive folder, enter a username, password, and port, then start the service. The header shows when it is active and the window lists the address to connect to.
+- **Serve mode** — built-in lightweight FTP server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder, enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
@@ -64,7 +64,7 @@ You can also run `dist\PowerFTP.exe` directly without installing.
 7. You can also drag files or folders from Windows Explorer: drop them on the remote pane to upload them, or on the local pane to copy them into the current local folder.
 8. Tap **Remote** in the header to hide the remote pane and use the local pane as a single-pane file explorer.
 9. Long-press (or right-click) a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**, or use **Ctrl+A**, **Ctrl+U**, and **Ctrl+T**.
-10. Tap **Serve** in the header to run a lightweight FTP server and receive files from another PC.
+10. Tap **Serve** in the center transfer rail (between **Upload** and **Download**) to run a lightweight FTP server and receive files from another PC.
 
 ## Window layout
 
@@ -90,11 +90,11 @@ Use the **Remote** button in the header to hide the remote pane and transfer rai
 
 ## Serve mode (built-in FTP server)
 
-Use **Serve** in the header to receive files from another computer on the same network. The Serve window is non-modal, so the rest of PowerFTP remains usable while the server runs.
+Use **Serve** in the center transfer rail (between **Upload** and **Download**) to receive files from another computer on the same network. The Serve window is non-modal, so the rest of PowerFTP remains usable while the server runs.
 
 1. Choose the **Receive into** folder, or use the local folder that was open when you opened Serve.
 2. Enter a **Username**, **Password**, and **Port** (the default is 2121).
-3. Choose **Start server**. The header button changes to **Serving**, and the status card shows the FTP address to use from the other PC, for example `ftp://192.168.1.20:2121`.
+3. Choose **Start server**. The center button changes to **Serving**, and the status card shows the FTP address to use from the other PC, for example `ftp://192.168.1.20:2121`.
 4. On the other PC, create an FTP connection to that address using the same username and password, with passive mode enabled. In PowerFTP, add a site with that host, port, username, and password.
 5. Upload files. They are written into the receive folder, and the Serve window shows the latest received file. The local pane reloads when the server stops.
 
@@ -102,6 +102,7 @@ Use **Serve** in the header to receive files from another computer on the same n
 
 - The server uses **plain FTP** with password authentication and no TLS. Use it only on a trusted local network; do not expose the port to the internet with router port forwarding.
 - **Passive mode is required** and the server listens on IPv4. If the other PC uses active mode, turn passive mode on.
+- The Serve button lives in the center transfer rail. If the remote pane is hidden in Explorer mode, show it with **Remote** before opening Serve.
 - The server supports uploading, downloading, listing, folders, rename, and delete within the receive folder. Symbolic links and junctions inside that folder are not followed.
 - Windows Firewall may ask for permission the first time. Allow PowerFTP on private networks. If another PC cannot connect, check that both PCs are on the same LAN, that the displayed address is reachable, and that the port is not blocked.
 - The connection settings are remembered, and the Serve password is encrypted with Windows DPAPI. The server does not start automatically when PowerFTP launches.

@@ -410,7 +410,7 @@ namespace PowerFTP
         private void UpdateStartStopButton()
         {
             _startStopButton.Text = _running ? "Stop server" : "Start server";
-            _startStopButton.Icon = _running ? AppIcon.Close : AppIcon.Broadcast;
+            _startStopButton.Icon = _running ? AppIcon.Close : AppIcon.Server;
             _startStopButton.Style = _running ? ButtonStyle.Secondary : ButtonStyle.Primary;
             _startStopButton.AccessibleName = _running ? "Stop the FTP server" : "Start the FTP server";
             _startStopButton.Invalidate();

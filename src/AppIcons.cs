@@ -39,8 +39,7 @@ namespace PowerFTP
         Success,
         Monitor,
         Globe,
-        Drive,
-        Broadcast
+        Drive
     }
 
     /// <summary>
@@ -258,11 +257,6 @@ namespace PowerFTP
                     Ui.DrawRounded(g, new RectangleF(3, 8, 18, 9), 2f, Color.Empty, pen.Color, pen.Width);
                     g.FillEllipse(brush, 6.2f, 11.3f, 2.2f, 2.2f);
                     Line(g, pen, 11, 12.4f, 17.5f, 12.4f);
-                    break;
-                case AppIcon.Broadcast:
-                    g.FillEllipse(brush, 11f, 16f, 2f, 2f);
-                    g.DrawArc(pen, 8f, 12f, 8f, 8f, 210f, 120f);
-                    g.DrawArc(pen, 5f, 9f, 14f, 14f, 210f, 120f);
                     break;
             }
         }

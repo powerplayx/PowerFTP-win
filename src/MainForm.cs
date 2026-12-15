@@ -91,7 +91,6 @@ namespace PowerFTP
             _header.ManageSitesClicked += OnManageSitesClicked;
             _header.ExportClicked += OnExportClicked;
             _header.RemoteToggleClicked += OnRemoteToggleClicked;
-            _header.ServeClicked += OnServeClicked;
             _header.ThemeChanged += OnThemeChanged;
 
             _localPane.UpClicked += OnLocalUpClicked;
@@ -120,6 +119,7 @@ namespace PowerFTP
             _remotePane.List.ContextMenuRequested += delegate(Point point) { ShowFileListMenu(_remotePane, point); };
 
             _rail.UploadClicked += OnUploadClicked;
+            _rail.ServeClicked += OnServeClicked;
             _rail.DownloadClicked += OnDownloadClicked;
             _statusBar.QueueClicked += OnQueueClicked;
             _statusBar.CancelClicked += OnCancelClicked;
@@ -136,7 +136,7 @@ namespace PowerFTP
             _rail.SetActionsEnabled(false, false);
             UpdateHeaderSiteLabel();
             _header.SetConnectionState(false, false);
-            _header.SetServeState(false);
+            _rail.SetServeState(false);
             _statusBar.SetStatus("Ready", StatusTone.Normal);
             _statusBar.SetProgress(0, false);
             _statusBar.SetQueueState(0, false);
@@ -680,7 +680,7 @@ namespace PowerFTP
         {
             ServeForm form = sender as ServeForm;
             bool running = form != null && form.IsServerRunning;
-            if (_header != null) _header.SetServeState(running);
+            if (_rail != null) _rail.SetServeState(running);
             if (_closing) return;
             if (running)
             {
@@ -698,7 +698,7 @@ namespace PowerFTP
             ServeForm form = sender as ServeForm;
             if (form != null) ApplyServeSettings(form);
             if (_serveForm == form) _serveForm = null;
-            if (_header != null) _header.SetServeState(false);
+            if (_rail != null) _rail.SetServeState(false);
             if (_closing) return;
             SaveSettingsSafe();
         }
