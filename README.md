@@ -25,7 +25,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
 - **Connection tester** — test a profile from the editor before saving it.
 - **Dark and light themes** — choose Light or Dark from the theme drop-down in the header; the choice is remembered.
-- **Transfers** — upload/download files, folders, and nested folder trees; up to two files transfer at once for faster batches; overwrite confirmation; live progress with the percentage shown before the file name; queue dialog; cancel the current transfer.
+- **Transfers** — upload/download files, folders, and nested folder trees; up to two files transfer at once for faster batches; overwrite confirmation; live progress with percentages for files and finished/total file counts for folders; queue dialog; cancel the current transfer.
 - **Explorer drag-and-drop** — drop files or folders from Windows Explorer onto the remote pane to upload them, or onto the local pane to copy them into the current local folder. Drop targets highlight, folders recurse, and existing items are confirmed before overwriting.
 - **File management** — New folder, Rename, and recursive Delete for both local and remote panes; read-only local items are handled and failed items are reported without stopping the rest of the deletion.
 - **Export and import sites** — portable JSON export via the header or the site manager; passwords are omitted unless explicitly included.
@@ -135,7 +135,7 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 
 Use **Upload** or **Download** in the center rail, double-click a file, or drop files onto the remote pane. Transfers run in a background queue with up to two files transferring at once, so you can keep browsing while they work and finish batches and folders faster. The **Queue** window shows running, queued, completed, and failed items with their paths and errors, and the cancel button stops the current transfer.
 
-During a file transfer, the status bar shows the percentage before the transfer name, for example `67% · Uploading large-file.bin`, next to the progress bar. Because the percentage comes first, it stays visible even when a long file name is shortened. Folder transfers show a moving progress bar and the current file name because their total size is not known in advance.
+During a file transfer, the status bar shows the percentage before the transfer name, for example `67% · Uploading large-file.bin`, next to the progress bar. Because the percentage comes first, it stays visible even when a long file name is shortened. Folder transfers show overall file progress instead, for example `Downloading Design assets/ (7/24) - photo.png`, with the completed/total file count and a matching progress bar.
 
 ## Selection menu, hotkeys, and folder tree
 

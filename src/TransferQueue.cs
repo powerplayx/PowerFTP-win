@@ -35,6 +35,8 @@ namespace PowerFTP
         public TransferStatus Status;
         public string Error = "";
         public string CurrentItem = "";
+        public int FilesDone;
+        public int FilesTotal;
         public DateTime StartedAtUtc;
         public DateTime FinishedAtUtc;
         internal CancellationTokenSource Cancellation;
@@ -68,9 +70,18 @@ namespace PowerFTP
             copy.Status = Status;
             copy.Error = Error;
             copy.CurrentItem = CurrentItem;
+            copy.FilesDone = FilesDone;
+            copy.FilesTotal = FilesTotal;
             copy.StartedAtUtc = StartedAtUtc;
             copy.FinishedAtUtc = FinishedAtUtc;
             return copy;
+        }
+
+        public string DescribeDirectoryProgress()
+        {
+            string text = (IsUpload ? "Uploading " : "Downloading ") + DisplayName + " (" + FilesDone + "/" + FilesTotal + ")";
+            if (!string.IsNullOrEmpty(CurrentItem)) text += " - " + CurrentItem;
+            return text;
         }
     }
 
@@ -230,6 +241,8 @@ namespace PowerFTP
                     job.BytesDone = 0;
                     job.BytesAtStart = 0;
                     job.CurrentItem = "";
+                    job.FilesDone = 0;
+                    job.FilesTotal = 0;
                     job.StartedAtUtc = DateTime.MinValue;
                     job.FinishedAtUtc = DateTime.MinValue;
                     _pending.Enqueue(job);
@@ -304,6 +317,8 @@ namespace PowerFTP
                     job.FinishedAtUtc = DateTime.MinValue;
                     job.Error = "";
                     job.CurrentItem = "";
+                    job.FilesDone = 0;
+                    job.FilesTotal = 0;
                     job.BytesAtStart = job.BytesDone;
                     job.Cancellation = new CancellationTokenSource();
                 }
@@ -323,6 +338,14 @@ namespace PowerFTP
                     {
                         lock (_sync) { job.CurrentItem = name ?? ""; }
                     };
+                    Action<int, int> fileProgress = delegate(int completed, int total)
+                    {
+                        lock (_sync)
+                        {
+                            job.FilesTotal = total;
+                            if (completed > job.FilesDone) job.FilesDone = completed;
+                        }
+                    };
 
                     switch (job.Kind)
                     {
@@ -333,10 +356,10 @@ namespace PowerFTP
                             client.DownloadFile(job.RemotePath, job.LocalPath, bytes, token);
                             break;
                         case TransferKind.UploadDirectory:
-                            client.UploadDirectory(job.LocalPath, job.RemotePath, bytes, currentItem, token);
+                            client.UploadDirectory(job.LocalPath, job.RemotePath, bytes, currentItem, fileProgress, token);
                             break;
                         case TransferKind.DownloadDirectory:
-                            client.DownloadDirectory(job.RemotePath, job.LocalPath, bytes, currentItem, token);
+                            client.DownloadDirectory(job.RemotePath, job.LocalPath, bytes, currentItem, fileProgress, token);
                             break;
                         default:
                             throw new InvalidOperationException("Unknown transfer type.");

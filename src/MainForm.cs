@@ -1925,18 +1925,28 @@ namespace PowerFTP
             _statusBar.SetQueueState(active, running != null);
             if (running != null)
             {
-                bool marquee = running.IsDirectory || running.TotalBytes <= 0;
-                if (marquee) _statusBar.SetProgress(0, true);
+                bool directoryWithCount = running.IsDirectory && running.FilesTotal > 0;
+                bool marquee = !directoryWithCount && (running.IsDirectory || running.TotalBytes <= 0);
+                if (directoryWithCount) _statusBar.SetProgress((double)running.FilesDone / running.FilesTotal, false);
+                else if (marquee) _statusBar.SetProgress(0, true);
                 else _statusBar.SetProgress((double)running.BytesDone / running.TotalBytes, false);
-                string status = (running.IsUpload ? "Uploading " : "Downloading ") + running.DisplayName;
-                if (marquee)
+                string status;
+                if (directoryWithCount)
                 {
-                    if (!string.IsNullOrEmpty(running.CurrentItem)) status += "  " + Ui.Dot + "  " + running.CurrentItem;
+                    status = running.DescribeDirectoryProgress();
                 }
                 else
                 {
-                    int percent = (int)Math.Min(100L, running.BytesDone * 100L / Math.Max(1L, running.TotalBytes));
-                    status = percent.ToString() + "%  " + Ui.Dot + "  " + status;
+                    status = (running.IsUpload ? "Uploading " : "Downloading ") + running.DisplayName;
+                    if (marquee)
+                    {
+                        if (!string.IsNullOrEmpty(running.CurrentItem)) status += "  " + Ui.Dot + "  " + running.CurrentItem;
+                    }
+                    else
+                    {
+                        int percent = (int)Math.Min(100L, running.BytesDone * 100L / Math.Max(1L, running.TotalBytes));
+                        status = percent.ToString() + "%  " + Ui.Dot + "  " + status;
+                    }
                 }
                 SetStatus(status, StatusTone.Busy);
             }

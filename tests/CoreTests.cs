@@ -34,6 +34,7 @@ namespace PowerFTP.Tests
             Run("local file deletion", TestLocalFileDeletion);
             Run("queue batch counters", TestQueueBatchCounters);
             Run("queue parallel transfers", TestQueueConcurrency);
+            Run("transfer progress text", TestTransferProgressText);
             Run("built-in FTP server", TestBuiltInFtpServer);
             Run("built-in FTPS server", TestBuiltInFtpsServer);
             Run("FTP server protocol guard", TestFtpServerProtocolGuard);
@@ -589,6 +590,24 @@ namespace PowerFTP.Tests
             }
         }
 
+        private static void TestTransferProgressText()
+        {
+            TransferJob download = new TransferJob();
+            download.Kind = TransferKind.DownloadDirectory;
+            download.DisplayName = "Design assets/";
+            download.FilesDone = 7;
+            download.FilesTotal = 24;
+            download.CurrentItem = "photo.png";
+            Equal("Downloading Design assets/ (7/24) - photo.png", download.DescribeDirectoryProgress(), "download folder progress text");
+
+            TransferJob upload = new TransferJob();
+            upload.Kind = TransferKind.UploadDirectory;
+            upload.DisplayName = "Reports/";
+            upload.FilesDone = 0;
+            upload.FilesTotal = 3;
+            Equal("Uploading Reports/ (0/3)", upload.DescribeDirectoryProgress(), "upload folder progress text");
+        }
+
         private static void TestFtpIntegration(string host, int port, string user, string password, bool useTls)
         {
             string work = Path.Combine(Path.GetTempPath(), "powerftp-ftp-" + Guid.NewGuid().ToString("N"));
@@ -814,7 +833,23 @@ namespace PowerFTP.Tests
                         File.WriteAllText(Path.Combine(uploadTree, "a", "a1.txt"), "a1");
                         File.WriteAllText(Path.Combine(uploadTree, "a", "a2.txt"), "a2");
                         File.WriteAllText(Path.Combine(uploadTree, "b", "c", "c1.txt"), "c1");
-                        service.UploadDirectory(uploadTree, "/MultiTree/", null, null, CancellationToken.None);
+                        object uploadProgressGate = new object();
+                        int uploadProgressDone = 0;
+                        int uploadProgressTotal = 0;
+                        int uploadProgressCalls = 0;
+                        service.UploadDirectory(uploadTree, "/MultiTree/", null, null,
+                            delegate(int completed, int total)
+                            {
+                                lock (uploadProgressGate)
+                                {
+                                    if (completed > uploadProgressDone) uploadProgressDone = completed;
+                                    uploadProgressTotal = total;
+                                    uploadProgressCalls++;
+                                }
+                            }, CancellationToken.None);
+                        Equal(8, uploadProgressTotal, "upload directory file total");
+                        Equal(8, uploadProgressDone, "upload directory files completed");
+                        Equal(9, uploadProgressCalls, "upload directory progress callbacks");
                         for (int i = 0; i < 5; i++)
                         {
                             Equal("root-" + i, File.ReadAllText(Path.Combine(root, "MultiTree", "root" + i + ".txt")), "uploaded parallel file " + i);
@@ -823,13 +858,48 @@ namespace PowerFTP.Tests
                         Equal("c1", File.ReadAllText(Path.Combine(root, "MultiTree", "b", "c", "c1.txt")), "uploaded nested file");
 
                         string downloadTree = Path.Combine(local, "multi-download");
-                        service.DownloadDirectory("/MultiTree/", downloadTree, null, null, CancellationToken.None);
+                        object downloadProgressGate = new object();
+                        int downloadProgressDone = 0;
+                        int downloadProgressTotal = 0;
+                        int downloadProgressCalls = 0;
+                        service.DownloadDirectory("/MultiTree/", downloadTree, null, null,
+                            delegate(int completed, int total)
+                            {
+                                lock (downloadProgressGate)
+                                {
+                                    if (completed > downloadProgressDone) downloadProgressDone = completed;
+                                    downloadProgressTotal = total;
+                                    downloadProgressCalls++;
+                                }
+                            }, CancellationToken.None);
+                        Equal(8, downloadProgressTotal, "download directory file total");
+                        Equal(8, downloadProgressDone, "download directory files completed");
+                        Equal(9, downloadProgressCalls, "download directory progress callbacks");
                         for (int i = 0; i < 5; i++)
                         {
                             Equal("root-" + i, File.ReadAllText(Path.Combine(downloadTree, "root" + i + ".txt")), "downloaded parallel file " + i);
                         }
                         Equal("c1", File.ReadAllText(Path.Combine(downloadTree, "b", "c", "c1.txt")), "downloaded nested file");
                         Assert(Directory.Exists(Path.Combine(downloadTree, "empty")), "downloaded empty folder missing");
+
+                        TransferQueue directoryQueue = new TransferQueue(delegate { return service; });
+                        string queuedDownloadTree = Path.Combine(local, "queue-multi-download");
+                        TransferJob queuedDirectory = directoryQueue.Enqueue(TransferKind.DownloadDirectory,
+                            queuedDownloadTree, "/MultiTree/", "MultiTree/", 0);
+                        WaitUntilIdle(directoryQueue, 20);
+                        TransferJob queuedDirectoryResult = null;
+                        List<TransferJob> queuedDirectoryJobs = directoryQueue.GetSnapshot();
+                        for (int i = 0; i < queuedDirectoryJobs.Count; i++)
+                        {
+                            if (queuedDirectoryJobs[i].Id == queuedDirectory.Id) queuedDirectoryResult = queuedDirectoryJobs[i];
+                        }
+                        Assert(queuedDirectoryResult != null, "queued directory job should remain in the snapshot");
+                        Equal(TransferStatus.Completed, queuedDirectoryResult.Status, "queued directory status");
+                        Equal(8, queuedDirectoryResult.FilesTotal, "queued directory file total");
+                        Equal(8, queuedDirectoryResult.FilesDone, "queued directory files completed");
+                        Equal("Downloading MultiTree/ (8/8)", queuedDirectoryResult.DescribeDirectoryProgress(), "queued directory progress text");
+                        Assert(File.Exists(Path.Combine(queuedDownloadTree, "b", "c", "c1.txt")), "queued directory nested file missing");
+
                         Equal(0, service.DeleteRemoteDirectoryRecursive("/MultiTree", null, CancellationToken.None).Count, "multi tree delete failures");
                         Assert(!Directory.Exists(Path.Combine(root, "MultiTree")), "multi tree should be deleted");
 

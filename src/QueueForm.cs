@@ -333,9 +333,16 @@ namespace PowerFTP
             Color statusColor;
             if (job.Status == TransferStatus.Running)
             {
-                statusText = (!job.IsDirectory && job.TotalBytes > 0)
-                    ? (Math.Min(100, (int)(job.BytesDone * 100L / job.TotalBytes))).ToString(CultureInfo.InvariantCulture) + "%"
-                    : "Working...";
+                if (job.IsDirectory && job.FilesTotal > 0)
+                {
+                    statusText = job.FilesDone.ToString(CultureInfo.InvariantCulture) + "/" + job.FilesTotal.ToString(CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    statusText = (!job.IsDirectory && job.TotalBytes > 0)
+                        ? (Math.Min(100, (int)(job.BytesDone * 100L / job.TotalBytes))).ToString(CultureInfo.InvariantCulture) + "%"
+                        : "Working...";
+                }
                 statusColor = p.Accent;
             }
             else if (job.Status == TransferStatus.Completed) { statusText = "Completed"; statusColor = p.Success; }
@@ -352,6 +359,11 @@ namespace PowerFTP
                 if (!job.IsDirectory && job.TotalBytes > 0)
                 {
                     double fraction = Math.Max(0.0, Math.Min(1.0, job.BytesDone / (double)job.TotalBytes));
+                    DrawProgressBar(g, p, new RectangleF(textX, lineY, Math.Max(10f, right - textX), barHeight), fraction, p.Accent, false, job);
+                }
+                else if (job.IsDirectory && job.FilesTotal > 0)
+                {
+                    double fraction = Math.Max(0.0, Math.Min(1.0, job.FilesDone / (double)job.FilesTotal));
                     DrawProgressBar(g, p, new RectangleF(textX, lineY, Math.Max(10f, right - textX), barHeight), fraction, p.Accent, false, job);
                 }
                 else

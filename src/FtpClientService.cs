@@ -507,18 +507,28 @@ namespace PowerFTP
 
         public void UploadDirectory(string localDirectory, string remoteDirectory, Action<long> bytes, Action<string> currentItem, CancellationToken ct)
         {
+            UploadDirectory(localDirectory, remoteDirectory, bytes, currentItem, null, ct);
+        }
+
+        public void UploadDirectory(string localDirectory, string remoteDirectory, Action<long> bytes, Action<string> currentItem, Action<int, int> fileProgress, CancellationToken ct)
+        {
             DirectoryInfo info = new DirectoryInfo(localDirectory);
             if (!info.Exists) throw new DirectoryNotFoundException("The local folder was not found: " + localDirectory);
             try
             {
                 List<FolderTransferItem> files = new List<FolderTransferItem>();
                 UploadFolderRecursive(info, NormalizeRemoteDirectory(remoteDirectory), ct, 0, files);
+                int total = files.Count;
+                if (fileProgress != null) fileProgress(0, total);
+                int finished = 0;
                 Parallel.ForEach(files,
                     new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentFileTransfers, CancellationToken = ct },
                     delegate(FolderTransferItem item)
                     {
                         if (currentItem != null) currentItem(item.Name);
                         UploadFile(item.LocalPath, item.RemotePath, bytes, ct);
+                        int done = Interlocked.Increment(ref finished);
+                        if (fileProgress != null) fileProgress(done, total);
                     });
             }
             catch (AggregateException ex)
@@ -533,16 +543,26 @@ namespace PowerFTP
 
         public void DownloadDirectory(string remoteDirectory, string localDirectory, Action<long> bytes, Action<string> currentItem, CancellationToken ct)
         {
+            DownloadDirectory(remoteDirectory, localDirectory, bytes, currentItem, null, ct);
+        }
+
+        public void DownloadDirectory(string remoteDirectory, string localDirectory, Action<long> bytes, Action<string> currentItem, Action<int, int> fileProgress, CancellationToken ct)
+        {
             try
             {
                 List<FolderTransferItem> files = new List<FolderTransferItem>();
                 DownloadFolderRecursive(NormalizeRemoteDirectory(remoteDirectory), localDirectory, ct, 0, files);
+                int total = files.Count;
+                if (fileProgress != null) fileProgress(0, total);
+                int finished = 0;
                 Parallel.ForEach(files,
                     new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentFileTransfers, CancellationToken = ct },
                     delegate(FolderTransferItem item)
                     {
                         if (currentItem != null) currentItem(item.Name);
                         DownloadFile(item.RemotePath, item.LocalPath, bytes, ct);
+                        int done = Interlocked.Increment(ref finished);
+                        if (fileProgress != null) fileProgress(done, total);
                     });
             }
             catch (AggregateException ex)
