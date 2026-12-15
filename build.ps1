@@ -103,7 +103,7 @@ using System.Reflection;
 
     if ($Test) {
         New-Item -ItemType Directory -Force -Path 'tests\_bin' | Out-Null
-        & $csc /nologo /target:exe /codepage:65001 /out:tests\_bin\CoreTests.exe /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.Core.dll src\Models.cs src\ListingParser.cs src\Storage.cs src\FtpClientService.cs src\TransferQueue.cs src\LocalFileCopy.cs tests\CoreTests.cs
+& $csc /nologo /target:exe /codepage:65001 /out:tests\_bin\CoreTests.exe /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.Core.dll src\Models.cs src\ListingParser.cs src\Storage.cs src\FtpClientService.cs src\TransferQueue.cs src\LocalFileCopy.cs src\LightFtpServer.cs tests\CoreTests.cs
         if ($LASTEXITCODE -ne 0) {
             throw "Test compilation failed with exit code $LASTEXITCODE."
         }

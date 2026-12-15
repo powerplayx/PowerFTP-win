@@ -37,6 +37,7 @@ namespace PowerFTP
         private bool _layingOut;
         private int _lastCompletionSerial;
         private string _startupWarning = "";
+        private ServeForm _serveForm;
 
         private readonly HeaderBar _header;
         private readonly Panel _content;
@@ -90,6 +91,7 @@ namespace PowerFTP
             _header.ManageSitesClicked += OnManageSitesClicked;
             _header.ExportClicked += OnExportClicked;
             _header.RemoteToggleClicked += OnRemoteToggleClicked;
+            _header.ServeClicked += OnServeClicked;
             _header.ThemeChanged += OnThemeChanged;
 
             _localPane.UpClicked += OnLocalUpClicked;
@@ -134,6 +136,7 @@ namespace PowerFTP
             _rail.SetActionsEnabled(false, false);
             UpdateHeaderSiteLabel();
             _header.SetConnectionState(false, false);
+            _header.SetServeState(false);
             _statusBar.SetStatus("Ready", StatusTone.Normal);
             _statusBar.SetProgress(0, false);
             _statusBar.SetQueueState(0, false);
@@ -496,6 +499,12 @@ namespace PowerFTP
                 _queue.CancelCurrent();
             }
             _closing = true;
+            if (_serveForm != null && !_serveForm.IsDisposed)
+            {
+                ApplyServeSettings(_serveForm);
+                _serveForm.CloseForOwner();
+                _serveForm = null;
+            }
             if (_timer != null) _timer.Stop();
             _settings.LocalPath = _localPath;
             _settings.Theme = ThemeManager.IsDark ? "dark" : "light";
@@ -645,7 +654,79 @@ namespace PowerFTP
         {
             _settings.Theme = ThemeManager.IsDark ? "dark" : "light";
             RefreshTheme();
+            if (_serveForm != null && !_serveForm.IsDisposed) _serveForm.RefreshTheme();
             SaveSettingsSafe();
+        }
+
+        private void OnServeClicked(object sender, EventArgs e)
+        {
+            if (_serveForm != null && !_serveForm.IsDisposed)
+            {
+                if (!_serveForm.Visible) _serveForm.Show(this);
+                if (_serveForm.WindowState == FormWindowState.Minimized) _serveForm.WindowState = FormWindowState.Normal;
+                _serveForm.Activate();
+                _serveForm.BringToFront();
+                return;
+            }
+            ServeForm form = new ServeForm(_settings.ServeRoot, _settings.ServeUsername, _settings.ServePassword,
+                _settings.ServePort, _localPath);
+            form.RunningChanged += OnServeRunningChanged;
+            form.FormClosed += OnServeFormClosed;
+            _serveForm = form;
+            form.Show(this);
+        }
+
+        private void OnServeRunningChanged(object sender, EventArgs e)
+        {
+            ServeForm form = sender as ServeForm;
+            bool running = form != null && form.IsServerRunning;
+            if (_header != null) _header.SetServeState(running);
+            if (_closing) return;
+            if (running)
+            {
+                SetStatus("FTP server listening on port " + form.Port.ToString() + ".", StatusTone.Success);
+            }
+            else
+            {
+                SetStatus("FTP server stopped.", StatusTone.Normal);
+                RefreshLocalAfterServe(form);
+            }
+        }
+
+        private void OnServeFormClosed(object sender, FormClosedEventArgs e)
+        {
+            ServeForm form = sender as ServeForm;
+            if (form != null) ApplyServeSettings(form);
+            if (_serveForm == form) _serveForm = null;
+            if (_header != null) _header.SetServeState(false);
+            if (_closing) return;
+            SaveSettingsSafe();
+        }
+
+        private void ApplyServeSettings(ServeForm form)
+        {
+            if (form == null) return;
+            _settings.ServeRoot = form.RootPath;
+            _settings.ServeUsername = form.Username;
+            _settings.ServePassword = form.Password;
+            _settings.ServePort = form.Port;
+        }
+
+        private void RefreshLocalAfterServe(ServeForm form)
+        {
+            if (form == null || _closing) return;
+            string root = form.RootPath;
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+            if (_loadingLocal || _localOpBusy) return;
+            try
+            {
+                if (!LocalFileCopy.IsSameOrInside(_localPath, root)) return;
+            }
+            catch
+            {
+                return;
+            }
+            LoadLocalAsync(_localPath, false, true);
         }
 
         private void OnRemoteToggleClicked(object sender, EventArgs e)

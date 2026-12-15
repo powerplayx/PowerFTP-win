@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -27,6 +28,8 @@ namespace PowerFTP.Tests
             Run("local name sanitizing", TestSanitizeNames);
             Run("local file copy", TestLocalFileCopy);
             Run("queue batch counters", TestQueueBatchCounters);
+            Run("built-in FTP server", TestBuiltInFtpServer);
+            Run("FTP server protocol guard", TestFtpServerProtocolGuard);
 
             if (args.Length >= 5 && string.Equals(args[0], "ftp", StringComparison.OrdinalIgnoreCase))
             {
@@ -194,6 +197,10 @@ namespace PowerFTP.Tests
                 settings.WindowHeight = 760;
                 settings.Maximized = true;
                 settings.ShowRemotePane = false;
+                settings.ServeRoot = "C:\\Inbox";
+                settings.ServeUsername = "receiver";
+                settings.ServePassword = "server-secret";
+                settings.ServePort = 2121;
                 storage.SaveSettings(settings);
                 AppSettings loaded = storage.LoadSettings();
                 Equal("light", loaded.Theme, "theme");
@@ -203,14 +210,21 @@ namespace PowerFTP.Tests
                 Equal(760, loaded.WindowHeight, "height");
                 Equal(true, loaded.Maximized, "maximized");
                 Equal(false, loaded.ShowRemotePane, "remote pane visibility");
+                Equal("C:\\Inbox", loaded.ServeRoot, "serve root");
+                Equal("receiver", loaded.ServeUsername, "serve username");
+                Equal("server-secret", loaded.ServePassword, "serve password");
+                Equal(2121, loaded.ServePort, "serve port");
+                Assert(!File.ReadAllText(storage.SettingsFilePath).Contains("server-secret"), "serve password should be encrypted on disk");
                 Assert(storage.LastError == "", "storage error: " + storage.LastError);
 
-                // Older settings files have no ShowRemotePane field; the remote pane
-                // must default to visible when those files are loaded.
+                // Older settings files have no ShowRemotePane or Serve fields; the
+                // remote pane defaults to visible and the Serve window uses defaults.
                 File.WriteAllText(storage.SettingsFilePath,
                     "{\"Theme\":\"dark\",\"LastSiteId\":\"\",\"LocalPath\":\"\",\"WindowWidth\":1400,\"WindowHeight\":840,\"Maximized\":false}");
                 AppSettings legacy = storage.LoadSettings();
                 Equal(true, legacy.ShowRemotePane, "legacy remote pane visibility default");
+                Equal("", legacy.ServeUsername, "legacy serve username default");
+                Equal(2121, legacy.ServePort, "legacy serve port default");
             }
             finally
             {
@@ -487,6 +501,181 @@ namespace PowerFTP.Tests
             {
                 try { Directory.Delete(work, true); } catch { }
             }
+        }
+
+        private static void TestBuiltInFtpServer()
+        {
+            string work = Path.Combine(Path.GetTempPath(), "powerftp-serve-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(work, "root");
+            string local = Path.Combine(work, "local");
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(local);
+            File.WriteAllText(Path.Combine(root, "welcome.txt"), "welcome");
+            int port = FindFreePort();
+            int received = 0;
+            string lastReceived = "";
+            ManualResetEventSlim uploaded = new ManualResetEventSlim(false);
+            try
+            {
+                using (LightFtpServer server = new LightFtpServer())
+                {
+                    server.FileReceived += delegate(string path)
+                    {
+                        lastReceived = path;
+                        Interlocked.Increment(ref received);
+                        uploaded.Set();
+                    };
+                    server.Start(root, "tester", "s3cret", port);
+                    Assert(server.IsRunning, "server should be running");
+                    Assert(server.Port == port, "server should report the listening port");
+
+                    SiteProfile site = new SiteProfile();
+                    site.Id = "built-in";
+                    site.Name = "Built-in FTP";
+                    site.Host = "127.0.0.1";
+                    site.Port = port;
+                    site.Username = "tester";
+                    site.Password = "s3cret";
+                    site.RemotePath = "/";
+                    site.PassiveMode = true;
+
+                    using (FtpClientService service = new FtpClientService(site))
+                    {
+                        List<FileEntry> initial = service.Connect(CancellationToken.None);
+                        Assert(initial.Any(e => e.Name == "welcome.txt" && !e.IsDirectory), "initial listing should contain welcome.txt");
+
+                        string uploadPath = Path.Combine(local, "received file.txt");
+                        File.WriteAllText(uploadPath, "first upload");
+                        service.UploadFile(uploadPath, "/received file.txt", null, CancellationToken.None);
+                        Assert(uploaded.Wait(5000), "server should report the received file");
+                        Equal(Path.GetFullPath(Path.Combine(root, "received file.txt")), Path.GetFullPath(lastReceived), "received file path");
+                        Equal("first upload", File.ReadAllText(Path.Combine(root, "received file.txt")), "first uploaded content");
+
+                        // Overwriting an existing file should replace it through the same STOR command.
+                        File.WriteAllText(uploadPath, "second upload!");
+                        service.UploadFile(uploadPath, "/received file.txt", null, CancellationToken.None);
+                        Equal("second upload!", File.ReadAllText(Path.Combine(root, "received file.txt")), "overwritten content");
+                        Assert(SpinWait.SpinUntil(delegate { return received >= 2; }, 5000), "server should report the overwritten file");
+
+                        List<FileEntry> afterUpload = service.ListDirectory("/", CancellationToken.None);
+                        Assert(afterUpload.Any(e => e.Name == "received file.txt" && e.Size == 14), "uploaded file should appear in LIST with its size");
+
+                        string downloadPath = Path.Combine(local, "downloaded.txt");
+                        service.DownloadFile("/received file.txt", downloadPath, null, CancellationToken.None);
+                        Equal("second upload!", File.ReadAllText(downloadPath), "downloaded content");
+
+                        service.EnsureRemoteDirectory("/Inbox/tree/", CancellationToken.None);
+                        string nestedPath = Path.Combine(local, "note.txt");
+                        File.WriteAllText(nestedPath, "note");
+                        service.UploadFile(nestedPath, "/Inbox/tree/note.txt", null, CancellationToken.None);
+                        Assert(File.Exists(Path.Combine(root, "Inbox", "tree", "note.txt")), "nested upload should be stored in the selected folder");
+
+                        service.Rename("/", "received file.txt", "renamed file.txt", CancellationToken.None);
+                        Assert(File.Exists(Path.Combine(root, "renamed file.txt")), "renamed file should exist");
+                        Assert(!File.Exists(Path.Combine(root, "received file.txt")), "old file name should be gone");
+
+                        service.DeleteFile("/renamed file.txt", CancellationToken.None);
+                        service.DeleteFile("/Inbox/tree/note.txt", CancellationToken.None);
+                        service.RemoveDirectory("/Inbox/tree/", CancellationToken.None);
+                        service.RemoveDirectory("/Inbox/", CancellationToken.None);
+                        Assert(!Directory.Exists(Path.Combine(root, "Inbox")), "remote folder should be removable after emptying it");
+                    }
+
+                    SiteProfile wrong = site.Clone();
+                    wrong.Password = "wrong-password";
+                    bool rejected = false;
+                    using (FtpClientService badClient = new FtpClientService(wrong))
+                    {
+                        try
+                        {
+                            badClient.Connect(CancellationToken.None);
+                        }
+                        catch (FtpClientException)
+                        {
+                            rejected = true;
+                        }
+                    }
+                    Assert(rejected, "server should reject a wrong password");
+                    server.Stop();
+                    Assert(!server.IsRunning, "server should stop");
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(work, true); } catch { }
+            }
+        }
+
+        private static int FindFreePort()
+        {
+            TcpListener probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            return port;
+        }
+
+        private static void TestFtpServerProtocolGuard()
+        {
+            string work = Path.Combine(Path.GetTempPath(), "powerftp-serve-guard-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(work, "root");
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(work, "outside.txt"), "must-not-be-reachable");
+            int port = FindFreePort();
+            try
+            {
+                using (LightFtpServer server = new LightFtpServer())
+                {
+                    server.Start(root, "tester", "s3cret", port);
+                    using (TcpClient client = new TcpClient())
+                    {
+                        client.Connect("127.0.0.1", port);
+                        using (NetworkStream stream = client.GetStream())
+                        using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), false, 4096, true))
+                        using (StreamWriter writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, true))
+                        {
+                            writer.NewLine = "\r\n";
+                            writer.AutoFlush = true;
+                            Assert(reader.ReadLine().StartsWith("220 ", StringComparison.Ordinal), "server greeting");
+
+                            SendFtp(writer, "PWD");
+                            Assert(reader.ReadLine().StartsWith("530 ", StringComparison.Ordinal), "PWD before login must be rejected");
+
+                            SendFtp(writer, "USER tester");
+                            Assert(reader.ReadLine().StartsWith("331 ", StringComparison.Ordinal), "USER should request a password");
+                            SendFtp(writer, "PASS s3cret");
+                            Assert(reader.ReadLine().StartsWith("230 ", StringComparison.Ordinal), "login should succeed");
+
+                            // Parent traversal is clamped to the receive folder.
+                            SendFtp(writer, "CWD /../");
+                            Assert(reader.ReadLine().StartsWith("250 ", StringComparison.Ordinal), "CWD /../ should stay at the root");
+                            SendFtp(writer, "PWD");
+                            Assert(reader.ReadLine().StartsWith("257 \"/\"", StringComparison.Ordinal), "root should still be the current directory");
+                            SendFtp(writer, "SIZE ../outside.txt");
+                            Assert(reader.ReadLine().StartsWith("550 ", StringComparison.Ordinal), "SIZE must not see a sibling of the receive folder");
+                            SendFtp(writer, "RETR ../outside.txt");
+                            Assert(reader.ReadLine().StartsWith("550 ", StringComparison.Ordinal), "RETR must not see a sibling of the receive folder");
+                            SendFtp(writer, "CWD C:\\Windows");
+                            Assert(reader.ReadLine().StartsWith("550 ", StringComparison.Ordinal), "an absolute Windows path must be rejected");
+
+                            SendFtp(writer, "PORT 127,0,0,1,10,10");
+                            Assert(reader.ReadLine().StartsWith("502 ", StringComparison.Ordinal), "active mode should be rejected clearly");
+                            SendFtp(writer, "QUIT");
+                            Assert(reader.ReadLine().StartsWith("221 ", StringComparison.Ordinal), "QUIT should close the session");
+                        }
+                    }
+                    server.Stop();
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(work, true); } catch { }
+            }
+        }
+
+        private static void SendFtp(StreamWriter writer, string command)
+        {
+            writer.WriteLine(command);
         }
     }
 }

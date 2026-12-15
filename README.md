@@ -2,7 +2,7 @@
 
 A touch-friendly, dual-pane FTP / FTPS client for Windows, built as a native .NET Framework WinForms application.
 
-PowerFTP keeps a local folder and a remote server folder in two panes. On wide landscape windows they sit left and right; on portrait or narrow windows they stack top and bottom. Saved site profiles, a transfer queue, touch-sized controls, and a dark/light theme make it comfortable on desktops, touchscreen laptops, and portrait tablets.
+PowerFTP keeps a local folder and a remote server folder in two panes. On wide landscape windows they sit left and right; on portrait or narrow windows they stack top and bottom. Saved site profiles, a transfer queue, touch-sized controls, a dark/light theme, and a small built-in FTP server make it comfortable on desktops, touchscreen laptops, and portrait tablets.
 
 ![PowerFTP dark theme](docs/screenshots/main-dark.png)
 
@@ -15,9 +15,10 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Dual panes** — local and remote file lists, side by side in landscape and stacked top/bottom in portrait, with path boxes, Up, Refresh, and quick navigation.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
+- **Serve mode** — built-in lightweight FTP server for receiving files from another PC: choose the receive folder, enter a username, password, and port, then start the service. The header shows when it is active and the window lists the address to connect to.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
-- **Encrypted passwords** — site passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
+- **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
 - **Connection tester** — test a profile from the editor before saving it.
 - **Dark and light themes** — switch instantly from the header; the choice is remembered.
 - **Transfers** — upload/download files, folders, and nested folder trees; overwrite confirmation; live progress; queue dialog; cancel the current transfer.
@@ -29,7 +30,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **HiDPI and keyboard support** — the layout scales with the system DPI; Tab, arrow keys, Space, and Enter work throughout.
 - **MSI installer** — branded setup wizard, per-user install without admin rights, Start Menu and Desktop shortcuts, upgrade handling, and clean uninstall.
 
-More screenshots: [portrait layout](docs/screenshots/portrait-dark.png), [Explorer mode](docs/screenshots/explorer-mode.png), [folder tree](docs/screenshots/folder-tree.png), [site manager](docs/screenshots/sites-manager.png), [site editor](docs/screenshots/site-editor.png), [queue](docs/screenshots/queue.png), [export options](docs/screenshots/export-options.png).
+More screenshots: [portrait layout](docs/screenshots/portrait-dark.png), [Explorer mode](docs/screenshots/explorer-mode.png), [Serve mode](docs/screenshots/serve-mode.png), [folder tree](docs/screenshots/folder-tree.png), [site manager](docs/screenshots/sites-manager.png), [site editor](docs/screenshots/site-editor.png), [queue](docs/screenshots/queue.png), [export options](docs/screenshots/export-options.png).
 
 ## Requirements
 
@@ -63,6 +64,7 @@ You can also run `dist\PowerFTP.exe` directly without installing.
 7. You can also drag files or folders from Windows Explorer: drop them on the remote pane to upload them, or on the local pane to copy them into the current local folder.
 8. Tap **Remote** in the header to hide the remote pane and use the local pane as a single-pane file explorer.
 9. Long-press (or right-click) a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**, or use **Ctrl+A**, **Ctrl+U**, and **Ctrl+T**.
+10. Tap **Serve** in the header to run a lightweight FTP server and receive files from another PC.
 
 ## Window layout
 
@@ -85,6 +87,25 @@ Use the **Remote** button in the header to hide the remote pane and transfer rai
 - The hidden/shown choice is remembered on the next launch.
 
 ![PowerFTP Explorer mode](docs/screenshots/explorer-mode.png)
+
+## Serve mode (built-in FTP server)
+
+Use **Serve** in the header to receive files from another computer on the same network. The Serve window is non-modal, so the rest of PowerFTP remains usable while the server runs.
+
+1. Choose the **Receive into** folder, or use the local folder that was open when you opened Serve.
+2. Enter a **Username**, **Password**, and **Port** (the default is 2121).
+3. Choose **Start server**. The header button changes to **Serving**, and the status card shows the FTP address to use from the other PC, for example `ftp://192.168.1.20:2121`.
+4. On the other PC, create an FTP connection to that address using the same username and password, with passive mode enabled. In PowerFTP, add a site with that host, port, username, and password.
+5. Upload files. They are written into the receive folder, and the Serve window shows the latest received file. The local pane reloads when the server stops.
+
+![PowerFTP Serve window](docs/screenshots/serve-mode.png)
+
+- The server uses **plain FTP** with password authentication and no TLS. Use it only on a trusted local network; do not expose the port to the internet with router port forwarding.
+- **Passive mode is required** and the server listens on IPv4. If the other PC uses active mode, turn passive mode on.
+- The server supports uploading, downloading, listing, folders, rename, and delete within the receive folder. Symbolic links and junctions inside that folder are not followed.
+- Windows Firewall may ask for permission the first time. Allow PowerFTP on private networks. If another PC cannot connect, check that both PCs are on the same LAN, that the displayed address is reachable, and that the port is not blocked.
+- The connection settings are remembered, and the Serve password is encrypted with Windows DPAPI. The server does not start automatically when PowerFTP launches.
+- Closing the Serve window while the server is running asks before stopping it. Exiting PowerFTP stops the server, and connected clients are disconnected when the server stops.
 
 ## Using the file panes
 
@@ -178,6 +199,7 @@ When passwords are included, each site also has a `"password"` field.
 - In a file list, use **Up/Down/PageUp/PageDown/Home/End** to highlight items, **Space** to toggle a check, **Enter** to open or transfer, and **Ctrl+A** to check all. **Ctrl+U** clears checks and the highlighted row; **Ctrl+T** opens the folder tree.
 - Long-press or right-click a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**.
 - In a folder tree, **Up/Down** moves the selection, **Right** expands or opens a folder, **Left** collapses or goes to the parent, and **Enter** selects the highlighted folder.
+- In the Serve window, **Tab** moves between the folder, credentials, port, and buttons; **Enter** in a field starts the server while it is stopped; **Esc** closes the window, asking first if the server is running.
 - In popup menus, use **Up/Down** and **Enter**; **Esc** closes menus and dialogs.
 - The custom vertical scrollbars have large arrow buttons and can be dragged with a finger.
 

@@ -137,6 +137,10 @@ namespace PowerFTP
                 // Settings files written before the remote-pane toggle existed omit this
                 // field; the remote pane should be visible by default for those users.
                 settings.ShowRemotePane = stored.ShowRemotePane ?? true;
+                settings.ServeRoot = stored.ServeRoot ?? "";
+                settings.ServeUsername = stored.ServeUsername ?? "";
+                settings.ServePassword = Unprotect(stored.ServePasswordProtected);
+                settings.ServePort = stored.ServePort > 0 && stored.ServePort <= 65535 ? stored.ServePort : defaults.ServePort;
                 return settings;
             }
             catch (Exception ex)
@@ -158,6 +162,10 @@ namespace PowerFTP
             stored.WindowHeight = settings.WindowHeight;
             stored.Maximized = settings.Maximized;
             stored.ShowRemotePane = settings.ShowRemotePane;
+            stored.ServeRoot = settings.ServeRoot ?? "";
+            stored.ServeUsername = settings.ServeUsername ?? "";
+            stored.ServePasswordProtected = Protect(settings.ServePassword);
+            stored.ServePort = settings.ServePort;
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             WriteFileAtomic(SettingsFilePath, serializer.Serialize(stored));
         }
@@ -435,6 +443,10 @@ namespace PowerFTP
             public int WindowHeight;
             public bool Maximized;
             public bool? ShowRemotePane;
+            public string ServeRoot;
+            public string ServeUsername;
+            public string ServePasswordProtected;
+            public int ServePort;
         }
     }
 }

@@ -12,6 +12,7 @@ namespace PowerFTP
         private readonly FlatButton _sitesButton;
         private readonly FlatButton _exportButton;
         private readonly FlatButton _remoteToggle;
+        private readonly FlatButton _serveButton;
         private readonly ThemeToggle _themeToggle;
         private bool _connected;
         private bool _connecting;
@@ -22,6 +23,7 @@ namespace PowerFTP
         public event EventHandler ManageSitesClicked;
         public event EventHandler ExportClicked;
         public event EventHandler RemoteToggleClicked;
+        public event EventHandler ServeClicked;
         public event EventHandler ThemeChanged;
 
         public HeaderBar()
@@ -111,6 +113,23 @@ namespace PowerFTP
             };
             Controls.Add(_remoteToggle);
 
+            _serveButton = new FlatButton();
+            _serveButton.Style = ButtonStyle.Secondary;
+            _serveButton.Text = "Serve";
+            _serveButton.Icon = AppIcon.Broadcast;
+            _serveButton.IconSize = 15f;
+            _serveButton.HorizontalPadding = 8f;
+            _serveButton.Height = Ui.S(46);
+            _serveButton.Width = Ui.S(96);
+            _serveButton.BackColor = ThemeManager.Current.Window;
+            _serveButton.AccessibleName = "Open the file server";
+            _serveButton.Click += delegate
+            {
+                EventHandler h = ServeClicked;
+                if (h != null) h(this, EventArgs.Empty);
+            };
+            Controls.Add(_serveButton);
+
             _themeToggle = new ThemeToggle();
             _themeToggle.Height = Ui.S(46);
             _themeToggle.Width = Ui.S(164);
@@ -132,6 +151,7 @@ namespace PowerFTP
             _sitesButton.BackColor = p.Window;
             _exportButton.BackColor = p.Window;
             _remoteToggle.BackColor = p.Window;
+            _serveButton.BackColor = p.Window;
             _themeToggle.BackColor = p.Window;
             Invalidate();
         }
@@ -153,6 +173,14 @@ namespace PowerFTP
             _remoteToggle.Style = visible ? ButtonStyle.Primary : ButtonStyle.Secondary;
             _remoteToggle.AccessibleName = visible ? "Hide remote pane" : "Show remote pane";
             _remoteToggle.Invalidate();
+        }
+
+        public void SetServeState(bool active)
+        {
+            _serveButton.Text = active ? "Serving" : "Serve";
+            _serveButton.Style = active ? ButtonStyle.Primary : ButtonStyle.Secondary;
+            _serveButton.AccessibleName = active ? "FTP server active; open the server window" : "Open the file server";
+            _serveButton.Invalidate();
         }
 
         public void SetConnectionState(bool connected, bool connecting)
@@ -190,7 +218,7 @@ namespace PowerFTP
 
         private static bool IsCompactWidth(int width)
         {
-            // The header needs a little extra room for the Remote toggle beside the theme switch.
+            // The header needs a little extra room for the Serve and Remote toggles.
             return width < Ui.S(1160);
         }
 
@@ -198,7 +226,7 @@ namespace PowerFTP
         {
             base.OnLayout(e);
             if (_sitePicker == null || _connectButton == null || _sitesButton == null || _exportButton == null
-                || _remoteToggle == null || _themeToggle == null) return;
+                || _remoteToggle == null || _serveButton == null || _themeToggle == null) return;
 
             if (IsCompactWidth(Width))
             {
@@ -209,6 +237,8 @@ namespace PowerFTP
                 _themeToggle.SetBounds(themeX, Ui.S(8), themeWidth, themeHeight);
                 int remoteWidth = Ui.S(88);
                 _remoteToggle.SetBounds(Math.Max(pad, themeX - Ui.S(8) - remoteWidth), Ui.S(8), remoteWidth, themeHeight);
+                int serveWidth = Ui.S(96);
+                _serveButton.SetBounds(Math.Max(pad, _remoteToggle.Left - Ui.S(8) - serveWidth), Ui.S(8), serveWidth, themeHeight);
 
                 int rowY = Ui.S(56);
                 int buttonHeight = Ui.S(46);
@@ -232,14 +262,15 @@ namespace PowerFTP
             int logoSize = Ui.S(42);
             int logoX = Ui.S(20);
             int titleX = logoX + logoSize + Ui.S(12);
-            int groupX = titleX + Ui.S(166) + Ui.S(18);
+            int groupX = titleX + Ui.S(128) + Ui.S(12);
             int buttonY = (Height - Ui.S(46)) / 2;
-            _sitePicker.SetBounds(groupX, buttonY, Ui.S(252), Ui.S(46));
+            _sitePicker.SetBounds(groupX, buttonY, Ui.S(180), Ui.S(46));
             _connectButton.SetBounds(_sitePicker.Right + Ui.S(10), buttonY, Ui.S(136), Ui.S(46));
             _sitesButton.SetBounds(_connectButton.Right + Ui.S(8), buttonY, Ui.S(96), Ui.S(46));
             _exportButton.SetBounds(_sitesButton.Right + Ui.S(8), buttonY, Ui.S(102), Ui.S(46));
             _themeToggle.SetBounds(Width - Ui.S(20) - Ui.S(164), buttonY, Ui.S(164), Ui.S(46));
             _remoteToggle.SetBounds(_themeToggle.Left - Ui.S(8) - Ui.S(88), buttonY, Ui.S(88), Ui.S(46));
+            _serveButton.SetBounds(_remoteToggle.Left - Ui.S(8) - Ui.S(96), buttonY, Ui.S(96), Ui.S(46));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -265,13 +296,13 @@ namespace PowerFTP
             int titleX = logoX + logoSize + (compact ? Ui.S(10) : Ui.S(12));
             if (compact)
             {
-                float titleWidth = Math.Max(40f, Width - titleX - Ui.S(270));
+                float titleWidth = Math.Max(40f, Width - titleX - Ui.S(376));
                 Ui.DrawText(g, "PowerFTP", Ui.Title, p.Text, new RectangleF(titleX, Ui.S(7), titleWidth, Ui.S(42)), StringAlignment.Near, StringAlignment.Center, true);
             }
             else
             {
-                Ui.DrawText(g, "PowerFTP", Ui.Title, p.Text, new RectangleF(titleX, Ui.S(11), Ui.S(170), Ui.S(32)), StringAlignment.Near, StringAlignment.Center, false);
-                Ui.DrawText(g, "Dual-pane FTP client", Ui.Small, p.TextSecondary, new RectangleF(titleX + Ui.S(1), Ui.S(43), Ui.S(170), Ui.S(20)), StringAlignment.Near, StringAlignment.Center, false);
+                Ui.DrawText(g, "PowerFTP", Ui.Title, p.Text, new RectangleF(titleX, Ui.S(11), Ui.S(128), Ui.S(32)), StringAlignment.Near, StringAlignment.Center, false);
+                Ui.DrawText(g, "Dual-pane FTP client", Ui.Small, p.TextSecondary, new RectangleF(titleX + Ui.S(1), Ui.S(43), Ui.S(128), Ui.S(20)), StringAlignment.Near, StringAlignment.Center, false);
             }
 
             using (Pen line = new Pen(p.Border, Ui.Sf(1f)))

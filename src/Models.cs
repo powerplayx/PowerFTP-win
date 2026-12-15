@@ -51,6 +51,10 @@ namespace PowerFTP
         public int WindowHeight = 840;
         public bool Maximized = false;
         public bool ShowRemotePane = true;
+        public string ServeRoot = "";
+        public string ServeUsername = "";
+        public string ServePassword = "";
+        public int ServePort = 2121;
     }
 
     public sealed class FileEntry
