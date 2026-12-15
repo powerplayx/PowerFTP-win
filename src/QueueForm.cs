@@ -605,7 +605,7 @@ namespace PowerFTP
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             Ui.DrawText(g, "Transfers", Ui.DialogTitle, p.Text, new RectangleF(_padX, Ui.S(20), ClientSize.Width - 2 * _padX, Ui.S(38)), StringAlignment.Near, StringAlignment.Center, true);
-            Ui.DrawWrapped(g, "Uploads and downloads run one at a time. Select a transfer to inspect its paths and any error.",
+            Ui.DrawWrapped(g, "Up to two files transfer at once. Select a transfer to inspect its paths and any error.",
                 Ui.Body, p.TextSecondary, new Rectangle(_padX, Ui.S(62), ClientSize.Width - 2 * _padX, Ui.S(26)));
 
             TransferJob job = _list.SelectedJob;

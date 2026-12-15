@@ -33,6 +33,7 @@ namespace PowerFTP.Tests
             Run("local file copy", TestLocalFileCopy);
             Run("local file deletion", TestLocalFileDeletion);
             Run("queue batch counters", TestQueueBatchCounters);
+            Run("queue parallel transfers", TestQueueConcurrency);
             Run("built-in FTP server", TestBuiltInFtpServer);
             Run("built-in FTPS server", TestBuiltInFtpsServer);
             Run("FTP server protocol guard", TestFtpServerProtocolGuard);
@@ -506,7 +507,7 @@ namespace PowerFTP.Tests
             {
                 using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
                 {
-                    // Hold the worker at the client-provider gate until both jobs are queued.
+                    // Hold the workers at the client-provider gate until both jobs are queued.
                     // Otherwise a fast worker can finish the first job and start a second batch
                     // between the two Enqueue calls.
                     TransferQueue queue = new TransferQueue(delegate { gate.Wait(); return null; });
@@ -544,6 +545,26 @@ namespace PowerFTP.Tests
                 Thread.Sleep(25);
             }
             throw new Exception("Queue did not become idle within " + seconds + " seconds.");
+        }
+
+        private static void TestQueueConcurrency()
+        {
+            using (ManualResetEventSlim bothStarted = new ManualResetEventSlim(false))
+            {
+                int entered = 0;
+                TransferQueue queue = new TransferQueue(delegate
+                {
+                    if (Interlocked.Increment(ref entered) == 2) bothStarted.Set();
+                    bothStarted.Wait(5000);
+                    return null;
+                });
+                queue.Enqueue(TransferKind.UploadFile, "a.bin", "/a.bin", "a.bin", 1);
+                queue.Enqueue(TransferKind.UploadFile, "b.bin", "/b.bin", "b.bin", 1);
+                bool ranInParallel = bothStarted.Wait(5000);
+                WaitUntilIdle(queue, 15);
+                Assert(ranInParallel, "two queued jobs should enter the client provider concurrently");
+                Equal(2, queue.FailedInBatch, "parallel failed count");
+            }
         }
 
         private static void TestFtpIntegration(string host, int port, string user, string password, bool useTls)
@@ -626,11 +647,11 @@ namespace PowerFTP.Tests
                     File.WriteAllText(queuedLocal, "queue data");
                     queue.Enqueue(TransferKind.UploadFile, queuedLocal, "/queued.bin", "queued.bin", 10);
                     string queuedDownload = Path.Combine(local, "queued-download.bin");
-                    queue.Enqueue(TransferKind.DownloadFile, queuedDownload, "/queued.bin", "queued.bin", 0);
+                    queue.Enqueue(TransferKind.DownloadFile, queuedDownload, "/readme.txt", "readme.txt", 0);
                     WaitUntilIdle(queue, 20);
                     Equal(2, queue.CompletedInBatch, "queue completed count");
                     Equal(0, queue.FailedInBatch, "queue failed count");
-                    Equal("queue data", File.ReadAllText(queuedDownload), "queued download content");
+                    Equal("hello from server\n", File.ReadAllText(queuedDownload), "queued download content");
                     queue.ClearFinished();
 
                     service.DeleteFile("/renamed.txt", CancellationToken.None);
@@ -759,6 +780,36 @@ namespace PowerFTP.Tests
                         List<string> retryLocked = service.DeleteRemoteDirectoryRecursive("/LockedTree", null, CancellationToken.None);
                         Equal(0, retryLocked.Count, "locked remote tree retry failures");
                         Assert(!Directory.Exists(lockedTree), "locked remote tree should be deleted after release");
+
+                        string uploadTree = Path.Combine(local, "multi");
+                        Directory.CreateDirectory(Path.Combine(uploadTree, "a"));
+                        Directory.CreateDirectory(Path.Combine(uploadTree, "b", "c"));
+                        Directory.CreateDirectory(Path.Combine(uploadTree, "empty"));
+                        for (int i = 0; i < 5; i++)
+                        {
+                            File.WriteAllText(Path.Combine(uploadTree, "root" + i + ".txt"), "root-" + i);
+                        }
+                        File.WriteAllText(Path.Combine(uploadTree, "a", "a1.txt"), "a1");
+                        File.WriteAllText(Path.Combine(uploadTree, "a", "a2.txt"), "a2");
+                        File.WriteAllText(Path.Combine(uploadTree, "b", "c", "c1.txt"), "c1");
+                        service.UploadDirectory(uploadTree, "/MultiTree/", null, null, CancellationToken.None);
+                        for (int i = 0; i < 5; i++)
+                        {
+                            Equal("root-" + i, File.ReadAllText(Path.Combine(root, "MultiTree", "root" + i + ".txt")), "uploaded parallel file " + i);
+                        }
+                        Assert(Directory.Exists(Path.Combine(root, "MultiTree", "empty")), "uploaded empty folder missing");
+                        Equal("c1", File.ReadAllText(Path.Combine(root, "MultiTree", "b", "c", "c1.txt")), "uploaded nested file");
+
+                        string downloadTree = Path.Combine(local, "multi-download");
+                        service.DownloadDirectory("/MultiTree/", downloadTree, null, null, CancellationToken.None);
+                        for (int i = 0; i < 5; i++)
+                        {
+                            Equal("root-" + i, File.ReadAllText(Path.Combine(downloadTree, "root" + i + ".txt")), "downloaded parallel file " + i);
+                        }
+                        Equal("c1", File.ReadAllText(Path.Combine(downloadTree, "b", "c", "c1.txt")), "downloaded nested file");
+                        Assert(Directory.Exists(Path.Combine(downloadTree, "empty")), "downloaded empty folder missing");
+                        Equal(0, service.DeleteRemoteDirectoryRecursive("/MultiTree", null, CancellationToken.None).Count, "multi tree delete failures");
+                        Assert(!Directory.Exists(Path.Combine(root, "MultiTree")), "multi tree should be deleted");
 
                         string hiddenTree = Path.Combine(root, "HiddenTree");
                         Directory.CreateDirectory(Path.Combine(hiddenTree, ".hidden-dir"));

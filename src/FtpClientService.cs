@@ -8,12 +8,14 @@ using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace PowerFTP
 {
     /// <summary>
-    /// Synchronous FTP/FTPS operations built on FtpWebRequest. All methods are safe to
-    /// call from a worker thread; cancellation aborts the active request.
+    /// Synchronous FTP/FTPS operations built on FtpWebRequest. Methods are safe to
+    /// call from multiple worker threads; file transfers are limited to two at once
+    /// and cancellation aborts the active requests.
     /// </summary>
     public sealed class FtpClientService : IDisposable
     {
@@ -21,6 +23,7 @@ namespace PowerFTP
         private const int StreamTimeoutMs = 60000;
         private const int BufferSize = 65536;
         private const int MaxTreeDepth = 64;
+        private const int MaxConcurrentFileTransfers = 2;
 
         private static readonly ConcurrentDictionary<string, int> TrustedHostCounts =
             new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -29,8 +32,16 @@ namespace PowerFTP
         private readonly ConcurrentDictionary<string, byte> _knownDirectories =
             new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         private readonly string _connectionGroup;
+        private readonly SemaphoreSlim _transferSlots = new SemaphoreSlim(MaxConcurrentFileTransfers, MaxConcurrentFileTransfers);
         private bool _trustRegistered;
         private bool _disposed;
+
+        private sealed class FolderTransferItem
+        {
+            public string LocalPath;
+            public string RemotePath;
+            public string Name;
+        }
 
         static FtpClientService()
         {
@@ -138,25 +149,33 @@ namespace PowerFTP
 
             try
             {
-                string normalizedRemote = NormalizeRemoteFile(remoteFilePath);
-                FtpWebRequest request = CreateRequest(normalizedRemote, WebRequestMethods.Ftp.UploadFile, false, ct);
-                request.ContentLength = info.Length;
-
-                using (ct.Register(delegate { AbortQuietly(request); }))
+                _transferSlots.Wait(ct);
+                try
                 {
-                    using (FileStream source = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
+                    string normalizedRemote = NormalizeRemoteFile(remoteFilePath);
+                    FtpWebRequest request = CreateRequest(normalizedRemote, WebRequestMethods.Ftp.UploadFile, false, ct);
+                    request.ContentLength = info.Length;
+
+                    using (ct.Register(delegate { AbortQuietly(request); }))
                     {
-                        using (Stream target = request.GetRequestStream())
+                        using (FileStream source = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
                         {
-                            CopyStream(source, target, info.Length, progress, ct);
+                            using (Stream target = request.GetRequestStream())
+                            {
+                                CopyStream(source, target, info.Length, progress, ct);
+                            }
+                        }
+
+                        ct.ThrowIfCancellationRequested();
+                        using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
+                        {
+                            // Reading the response completes the data connection handshake.
                         }
                     }
-
-                    ct.ThrowIfCancellationRequested();
-                    using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
-                    {
-                        // Reading the response completes the data connection handshake.
-                    }
+                }
+                finally
+                {
+                    _transferSlots.Release();
                 }
             }
             catch (Exception ex)
@@ -170,31 +189,39 @@ namespace PowerFTP
             string tempPath = localPath + ".powerftp-" + Guid.NewGuid().ToString("N") + ".part";
             try
             {
-                string normalizedRemote = NormalizeRemoteFile(remoteFilePath);
-                string parent = Path.GetDirectoryName(localPath);
-                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-
-                FtpWebRequest request = CreateRequest(normalizedRemote, WebRequestMethods.Ftp.DownloadFile, false, ct);
-                using (ct.Register(delegate { AbortQuietly(request); }))
+                _transferSlots.Wait(ct);
+                try
                 {
-                    using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
+                    string normalizedRemote = NormalizeRemoteFile(remoteFilePath);
+                    string parent = Path.GetDirectoryName(localPath);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+
+                    FtpWebRequest request = CreateRequest(normalizedRemote, WebRequestMethods.Ftp.DownloadFile, false, ct);
+                    using (ct.Register(delegate { AbortQuietly(request); }))
                     {
-                        using (Stream source = response.GetResponseStream())
+                        using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
                         {
-                            if (source == null) throw new IOException("The server returned no download data.");
-                            using (FileStream target = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
+                            using (Stream source = response.GetResponseStream())
                             {
-                                long length = -1;
-                                try { length = response.ContentLength; } catch { length = -1; }
-                                CopyStream(source, target, length, progress, ct);
+                                if (source == null) throw new IOException("The server returned no download data.");
+                                using (FileStream target = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
+                                {
+                                    long length = -1;
+                                    try { length = response.ContentLength; } catch { length = -1; }
+                                    CopyStream(source, target, length, progress, ct);
+                                }
                             }
                         }
-                    }
 
-                    ct.ThrowIfCancellationRequested();
-                    if (Directory.Exists(localPath)) throw new IOException("A local folder with the same name already exists: " + localPath);
-                    if (File.Exists(localPath)) File.Delete(localPath);
-                    File.Move(tempPath, localPath);
+                        ct.ThrowIfCancellationRequested();
+                        if (Directory.Exists(localPath)) throw new IOException("A local folder with the same name already exists: " + localPath);
+                        if (File.Exists(localPath)) File.Delete(localPath);
+                        File.Move(tempPath, localPath);
+                    }
+                }
+                finally
+                {
+                    _transferSlots.Release();
                 }
             }
             catch (Exception ex)
@@ -323,7 +350,19 @@ namespace PowerFTP
             if (!info.Exists) throw new DirectoryNotFoundException("The local folder was not found: " + localDirectory);
             try
             {
-                UploadFolderRecursive(info, NormalizeRemoteDirectory(remoteDirectory), bytes, currentItem, ct, 0);
+                List<FolderTransferItem> files = new List<FolderTransferItem>();
+                UploadFolderRecursive(info, NormalizeRemoteDirectory(remoteDirectory), ct, 0, files);
+                Parallel.ForEach(files,
+                    new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentFileTransfers, CancellationToken = ct },
+                    delegate(FolderTransferItem item)
+                    {
+                        if (currentItem != null) currentItem(item.Name);
+                        UploadFile(item.LocalPath, item.RemotePath, bytes, ct);
+                    });
+            }
+            catch (AggregateException ex)
+            {
+                throw Translate(UnwrapAggregateException(ex), ct);
             }
             catch (Exception ex)
             {
@@ -335,7 +374,19 @@ namespace PowerFTP
         {
             try
             {
-                DownloadFolderRecursive(NormalizeRemoteDirectory(remoteDirectory), localDirectory, bytes, currentItem, ct, 0);
+                List<FolderTransferItem> files = new List<FolderTransferItem>();
+                DownloadFolderRecursive(NormalizeRemoteDirectory(remoteDirectory), localDirectory, ct, 0, files);
+                Parallel.ForEach(files,
+                    new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentFileTransfers, CancellationToken = ct },
+                    delegate(FolderTransferItem item)
+                    {
+                        if (currentItem != null) currentItem(item.Name);
+                        DownloadFile(item.RemotePath, item.LocalPath, bytes, ct);
+                    });
+            }
+            catch (AggregateException ex)
+            {
+                throw Translate(UnwrapAggregateException(ex), ct);
             }
             catch (Exception ex)
             {
@@ -357,7 +408,7 @@ namespace PowerFTP
             return failures;
         }
 
-        private void UploadFolderRecursive(DirectoryInfo directory, string remoteDirectory, Action<long> bytes, Action<string> currentItem, CancellationToken ct, int depth)
+        private void UploadFolderRecursive(DirectoryInfo directory, string remoteDirectory, CancellationToken ct, int depth, List<FolderTransferItem> items)
         {
             ct.ThrowIfCancellationRequested();
             if (depth > MaxTreeDepth) throw new IOException("The local folder tree is too deep to upload safely.");
@@ -381,8 +432,11 @@ namespace PowerFTP
             foreach (FileInfo file in files)
             {
                 ct.ThrowIfCancellationRequested();
-                if (currentItem != null) currentItem(file.Name);
-                UploadFile(file.FullName, CombineRemotePath(remoteDirectory, file.Name), bytes, ct);
+                FolderTransferItem item = new FolderTransferItem();
+                item.LocalPath = file.FullName;
+                item.RemotePath = CombineRemotePath(remoteDirectory, file.Name);
+                item.Name = file.Name;
+                items.Add(item);
             }
 
             foreach (DirectoryInfo subdirectory in subdirectories)
@@ -391,12 +445,12 @@ namespace PowerFTP
                 if ((subdirectory.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                 if (IsValidRemoteName(subdirectory.Name))
                 {
-                    UploadFolderRecursive(subdirectory, CombineRemoteDirectory(remoteDirectory, subdirectory.Name), bytes, currentItem, ct, depth + 1);
+                    UploadFolderRecursive(subdirectory, CombineRemoteDirectory(remoteDirectory, subdirectory.Name), ct, depth + 1, items);
                 }
             }
         }
 
-        private void DownloadFolderRecursive(string remoteDirectory, string localDirectory, Action<long> bytes, Action<string> currentItem, CancellationToken ct, int depth)
+        private void DownloadFolderRecursive(string remoteDirectory, string localDirectory, CancellationToken ct, int depth, List<FolderTransferItem> files)
         {
             ct.ThrowIfCancellationRequested();
             if (depth > MaxTreeDepth) throw new IOException("The remote folder tree is too deep to download safely.");
@@ -416,12 +470,15 @@ namespace PowerFTP
                 string localPath = Path.Combine(localDirectory, safeName);
                 if (entry.IsDirectory)
                 {
-                    DownloadFolderRecursive(CombineRemoteDirectory(remoteDirectory, entry.Name), localPath, bytes, currentItem, ct, depth + 1);
+                    DownloadFolderRecursive(CombineRemoteDirectory(remoteDirectory, entry.Name), localPath, ct, depth + 1, files);
                 }
                 else
                 {
-                    if (currentItem != null) currentItem(entry.Name);
-                    DownloadFile(CombineRemotePath(remoteDirectory, entry.Name), localPath, bytes, ct);
+                    FolderTransferItem item = new FolderTransferItem();
+                    item.LocalPath = localPath;
+                    item.RemotePath = CombineRemotePath(remoteDirectory, entry.Name);
+                    item.Name = entry.Name;
+                    files.Add(item);
                 }
             }
         }
@@ -601,6 +658,13 @@ namespace PowerFTP
             if (ex is FtpClientException) return ex;
             WebException web = ex as WebException;
             if (web != null) return new FtpClientException(DescribeWebException(web), web);
+            return ex;
+        }
+
+        private static Exception UnwrapAggregateException(AggregateException ex)
+        {
+            AggregateException flat = ex.Flatten();
+            if (flat.InnerExceptions.Count > 0) return flat.InnerExceptions[0];
             return ex;
         }
 

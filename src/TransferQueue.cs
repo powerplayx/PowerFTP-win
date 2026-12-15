@@ -75,17 +75,20 @@ namespace PowerFTP
     }
 
     /// <summary>
-    /// A single background worker processes uploads and downloads in FIFO order.
-    /// UI code polls snapshots on a timer, so no control is touched from the worker.
+    /// A pair of background workers process uploads and downloads in FIFO order.
+    /// File-level concurrency is shared with the FTP client so at most two files
+    /// transfer at a time. UI code polls snapshots on a timer.
     /// </summary>
     public sealed class TransferQueue
     {
+        private const int MaxParallelJobs = 2;
+
         private readonly object _sync = new object();
         private readonly List<TransferJob> _jobs = new List<TransferJob>();
         private readonly Queue<TransferJob> _pending = new Queue<TransferJob>();
         private readonly Func<FtpClientService> _clientProvider;
         private bool _running;
-        private TransferJob _current;
+        private int _workerCount;
         private int _nextId = 1;
         private int _completedInBatch;
         private int _failedInBatch;
@@ -166,12 +169,8 @@ namespace PowerFTP
                 if (!_running)
                 {
                     _running = true;
-                    Task.Factory.StartNew(
-                        delegate { WorkerLoop(); },
-                        CancellationToken.None,
-                        TaskCreationOptions.LongRunning,
-                        TaskScheduler.Default);
                 }
+                EnsureWorkersLocked();
                 return job.Snapshot();
             }
         }
@@ -190,7 +189,11 @@ namespace PowerFTP
         {
             lock (_sync)
             {
-                return _current == null ? null : _current.Snapshot();
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    if (_jobs[i].Status == TransferStatus.Running) return _jobs[i].Snapshot();
+                }
+                return null;
             }
         }
 
@@ -199,7 +202,14 @@ namespace PowerFTP
             CancellationTokenSource cts = null;
             lock (_sync)
             {
-                if (_current != null) cts = _current.Cancellation;
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    if (_jobs[i].Status == TransferStatus.Running)
+                    {
+                        cts = _jobs[i].Cancellation;
+                        break;
+                    }
+                }
             }
             if (cts != null)
             {
@@ -232,12 +242,8 @@ namespace PowerFTP
                     _failedInBatch = 0;
                     _canceledInBatch = 0;
                     _running = true;
-                    Task.Factory.StartNew(
-                        delegate { WorkerLoop(); },
-                        CancellationToken.None,
-                        TaskCreationOptions.LongRunning,
-                        TaskScheduler.Default);
                 }
+                if (retried > 0) EnsureWorkersLocked();
             }
             return retried;
         }
@@ -257,6 +263,21 @@ namespace PowerFTP
             }
         }
 
+        private void EnsureWorkersLocked()
+        {
+            if (_pending.Count == 0) return;
+            int start = Math.Min(MaxParallelJobs - _workerCount, _pending.Count);
+            for (int i = 0; i < start; i++)
+            {
+                _workerCount++;
+                Task.Factory.StartNew(
+                    delegate { WorkerLoop(); },
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default);
+            }
+        }
+
         private void WorkerLoop()
         {
             while (true)
@@ -266,12 +287,15 @@ namespace PowerFTP
                 {
                     if (_pending.Count == 0)
                     {
-                        _running = false;
-                        _current = null;
-                        _lastBatchCompleted = _completedInBatch;
-                        _lastBatchFailed = _failedInBatch;
-                        _lastBatchCanceled = _canceledInBatch;
-                        _completionSerial++;
+                        _workerCount--;
+                        if (_workerCount == 0)
+                        {
+                            _running = false;
+                            _lastBatchCompleted = _completedInBatch;
+                            _lastBatchFailed = _failedInBatch;
+                            _lastBatchCanceled = _canceledInBatch;
+                            _completionSerial++;
+                        }
                         break;
                     }
                     job = _pending.Dequeue();
@@ -282,7 +306,6 @@ namespace PowerFTP
                     job.CurrentItem = "";
                     job.BytesAtStart = job.BytesDone;
                     job.Cancellation = new CancellationTokenSource();
-                    _current = job;
                 }
 
                 CancellationToken token = CancellationToken.None;
@@ -325,7 +348,6 @@ namespace PowerFTP
                         job.FinishedAtUtc = DateTime.UtcNow;
                         job.CurrentItem = "";
                         _completedInBatch++;
-                        _current = null;
                     }
                 }
                 catch (OperationCanceledException)
@@ -337,7 +359,6 @@ namespace PowerFTP
                         job.CurrentItem = "";
                         job.Error = "";
                         _canceledInBatch++;
-                        _current = null;
                     }
                 }
                 catch (Exception ex)
@@ -349,7 +370,6 @@ namespace PowerFTP
                         job.CurrentItem = "";
                         job.Error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
                         _failedInBatch++;
-                        _current = null;
                     }
                 }
                 finally
