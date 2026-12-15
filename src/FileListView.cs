@@ -16,6 +16,7 @@ namespace PowerFTP
     public sealed class FileListView : Control, IThemed
     {
         private readonly TouchScrollBar _scrollBar;
+        private readonly HorizontalScrollBarEx _hScrollBar;
         private readonly HashSet<FileEntry> _checkedItems = new HashSet<FileEntry>();
         private List<FileEntry> _items = new List<FileEntry>();
         private List<FileEntry> _view = new List<FileEntry>();
@@ -35,6 +36,18 @@ namespace PowerFTP
         private bool _longPressArmed;
         private Point _longPressStart;
         private Point _longPressScreen;
+        private int _nameColumnWidth;
+        private int _extensionColumnWidth;
+        private int _permissionColumnWidth;
+        private int _ownerColumnWidth;
+        private int _sizeColumnWidth;
+        private int _modifiedColumnWidth;
+        private bool _autoColumns = true;
+        private int _horizontalOffset;
+        private bool _resizingColumn;
+        private string _resizeColumn = "";
+        private int _resizeStartX;
+        private int _resizeStartWidth;
 
         public event EventHandler SelectionChanged;
         public event EventHandler CheckedChanged;
@@ -64,6 +77,24 @@ namespace PowerFTP
             };
             Controls.Add(_scrollBar);
 
+            _hScrollBar = new HorizontalScrollBarEx();
+            _hScrollBar.Visible = false;
+            _hScrollBar.BackColor = ThemeManager.Current.Input;
+            _hScrollBar.ValueChanged += delegate
+            {
+                if (_updatingScroll) return;
+                _horizontalOffset = _hScrollBar.Value;
+                Invalidate();
+            };
+            Controls.Add(_hScrollBar);
+
+            _nameColumnWidth = Ui.S(64);
+            _extensionColumnWidth = Ui.S(92);
+            _permissionColumnWidth = Ui.S(78);
+            _ownerColumnWidth = Ui.S(64);
+            _sizeColumnWidth = Ui.S(68);
+            _modifiedColumnWidth = Ui.S(88);
+
             _longPressTimer = new Timer();
             _longPressTimer.Interval = 550;
             _longPressTimer.Tick += delegate { OnLongPressTimer(); };
@@ -84,6 +115,8 @@ namespace PowerFTP
             BackColor = ThemeManager.Current.Surface;
             _scrollBar.BackColor = ThemeManager.Current.Input;
             _scrollBar.ApplyTheme();
+            _hScrollBar.BackColor = ThemeManager.Current.Input;
+            _hScrollBar.ApplyTheme();
             Invalidate();
         }
 
@@ -106,6 +139,8 @@ namespace PowerFTP
         private int CheckBoxSize { get { return Ui.S(24); } }
         private int HeaderBoxSize { get { return Ui.S(22); } }
         private int ScrollWidth { get { return Ui.S(26); } }
+        private int HorizontalScrollHeight { get { return Ui.S(24); } }
+        private int MinimumNameWidth { get { return Ui.S(64); } }
 
         private Rectangle CardRect
         {
@@ -131,9 +166,22 @@ namespace PowerFTP
             }
         }
 
+        private Rectangle RowsRect
+        {
+            get
+            {
+                Rectangle body = BodyRect;
+                if (_hScrollBar != null && _hScrollBar.Visible)
+                {
+                    body.Height = Math.Max(0, body.Height - HorizontalScrollHeight - Ui.S(8));
+                }
+                return body;
+            }
+        }
+
         private int VisibleRowCount
         {
-            get { return Math.Max(1, BodyRect.Height / RowHeight); }
+            get { return Math.Max(1, RowsRect.Height / RowHeight); }
         }
 
         private int MaxTopRow
@@ -153,38 +201,47 @@ namespace PowerFTP
             }
         }
 
-        private int NameX { get { return CheckX + CheckBoxSize + Ui.S(12); } }
-        private int NameTextX { get { return NameX + Ui.S(22) + Ui.S(10); } }
-        private int DateColumnWidth { get { return Ui.S(88); } }
-        private int SizeColumnWidth { get { return Ui.S(68); } }
-        private int ExtensionColumnWidth { get { return Ui.S(92); } }
-        private int PermissionColumnWidth { get { return Ui.S(78); } }
-        private int OwnerColumnWidth { get { return Ui.S(64); } }
-        private int MinimumRemoteNameWidth { get { return Ui.S(64); } }
-        private bool ShowExtensionColumn
+        private int DataLeft { get { return CheckX + CheckBoxSize + Ui.S(12); } }
+        private int NameX { get { return DataLeft - _horizontalOffset; } }
+        private int NameTextX { get { return NameX + Ui.S(32); } }
+        private bool ShowExtensionColumn { get { return true; } }
+        private int TailColumnWidth
         {
             get
             {
-                if (!_remoteColumns) return true;
-                int needed = DateColumnWidth + SizeColumnWidth + PermissionColumnWidth + OwnerColumnWidth + ExtensionColumnWidth
-                    + Ui.S(8) + NameTextX + MinimumRemoteNameWidth;
-                return RowRight >= needed;
+                int width = _extensionColumnWidth + _sizeColumnWidth + _modifiedColumnWidth;
+                if (_remoteColumns) width += _permissionColumnWidth + _ownerColumnWidth;
+                return width;
             }
         }
-        private int DateX { get { return RowRight - DateColumnWidth; } }
-        private int SizeX { get { return DateX - SizeColumnWidth; } }
-        private int OwnerX { get { return SizeX - OwnerColumnWidth; } }
-        private int PermissionX { get { return OwnerX - PermissionColumnWidth; } }
-        private int ExtensionX { get { return (_remoteColumns ? PermissionX : SizeX) - ExtensionColumnWidth; } }
+        private int AvailableDataWidth
+        {
+            get { return Math.Max(0, RowRight - DataLeft); }
+        }
+        private int EffectiveNameWidth
+        {
+            get
+            {
+                if (_autoColumns)
+                {
+                    int fitted = AvailableDataWidth - TailColumnWidth;
+                    if (fitted < MinimumNameWidth) fitted = MinimumNameWidth;
+                    return fitted;
+                }
+                return Math.Max(MinimumNameWidth, _nameColumnWidth);
+            }
+        }
+        private int ExtensionX { get { return NameX + EffectiveNameWidth; } }
+        private int PermissionX { get { return ExtensionX + _extensionColumnWidth; } }
+        private int OwnerX { get { return PermissionX + _permissionColumnWidth; } }
+        private int SizeX { get { return _remoteColumns ? OwnerX + _ownerColumnWidth : ExtensionX + _extensionColumnWidth; } }
+        private int DateX { get { return SizeX + _sizeColumnWidth; } }
         private int NameRight
         {
-            get
-            {
-                int end = _remoteColumns ? (ShowExtensionColumn ? ExtensionX : PermissionX) : ExtensionX;
-                return end - Ui.S(8);
-            }
+            get { return ExtensionX - Ui.S(8); }
         }
         private int SizeRight { get { return DateX - Ui.S(8); } }
+        private int ContentRight { get { return DateX + _modifiedColumnWidth; } }
 
         // ---------- public API ----------
         public int ItemCount { get { return _items.Count; } }
@@ -223,11 +280,11 @@ namespace PowerFTP
             _topRow = 0;
             EnsureSortColumnVisible();
             RebuildView();
-            SyncScrollBar();
+            SyncScrollBars();
             if (EnsureSortColumnVisible())
             {
                 RebuildView();
-                SyncScrollBar();
+                SyncScrollBars();
             }
             Invalidate();
             RaiseSelectionChanged();
@@ -240,7 +297,7 @@ namespace PowerFTP
             _sortAscending = ascending;
             EnsureSortColumnVisible();
             RebuildView();
-            SyncScrollBar();
+            SyncScrollBars();
             Invalidate();
         }
 
@@ -250,7 +307,7 @@ namespace PowerFTP
             _remoteColumns = remote;
             bool changed = EnsureSortColumnVisible();
             if (changed) RebuildView();
-            SyncScrollBar();
+            SyncScrollBars();
             Invalidate();
         }
 
@@ -417,7 +474,7 @@ namespace PowerFTP
             }
             RebuildView();
             _topRow = Math.Min(_topRow, MaxTopRow);
-            SyncScrollBar();
+            SyncScrollBars();
             Invalidate();
         }
 
@@ -437,12 +494,44 @@ namespace PowerFTP
         }
 
         // ---------- scrolling ----------
-        private void SyncScrollBar()
+        private int AvailableDataWidthFor(bool verticalScroll)
+        {
+            int right = CardRect.Right - Ui.S(8);
+            if (verticalScroll) right -= ScrollWidth + Ui.S(4);
+            return Math.Max(0, right - DataLeft);
+        }
+
+        private bool NeedsHorizontalScrollFor(bool verticalScroll)
+        {
+            int available = AvailableDataWidthFor(verticalScroll);
+            if (_autoColumns)
+            {
+                return available - TailColumnWidth < MinimumNameWidth;
+            }
+            return Math.Max(MinimumNameWidth, _nameColumnWidth) + TailColumnWidth > available;
+        }
+
+        private void SyncScrollBars()
         {
             if (_scrollBar == null) return;
             _updatingScroll = true;
             try
             {
+                bool hVisible = _hScrollBar != null && _hScrollBar.Visible;
+                bool vVisible = _scrollBar.Visible;
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    bool nextH = NeedsHorizontalScrollFor(vVisible);
+                    int rowsHeight = Math.Max(0, BodyRect.Height - (nextH ? HorizontalScrollHeight + Ui.S(8) : 0));
+                    int rows = Math.Max(1, rowsHeight / RowHeight);
+                    bool nextV = !_busy && _view.Count > rows;
+                    if (nextH == hVisible && nextV == vVisible) break;
+                    hVisible = nextH;
+                    vVisible = nextV;
+                }
+                if (_hScrollBar != null) _hScrollBar.Visible = hVisible;
+                _scrollBar.Visible = vVisible;
+
                 int visible = VisibleRowCount;
                 int maxTop = _busy ? 0 : MaxTopRow;
                 if (_topRow > maxTop) _topRow = maxTop;
@@ -451,15 +540,37 @@ namespace PowerFTP
                 _scrollBar.Maximum = maxTop;
                 _scrollBar.LargeChange = Math.Max(1, visible);
                 _scrollBar.Value = _topRow;
-                _scrollBar.Visible = maxTop > 0;
+
+                int viewport = Math.Max(0, RowRight - DataLeft);
+                int content = EffectiveNameWidth + TailColumnWidth;
+                int maxH = Math.Max(0, content - viewport);
+                if (_horizontalOffset < 0) _horizontalOffset = 0;
+                if (_horizontalOffset > maxH) _horizontalOffset = maxH;
+                if (_hScrollBar != null)
+                {
+                    _hScrollBar.Minimum = 0;
+                    _hScrollBar.Maximum = maxH;
+                    _hScrollBar.LargeChange = Math.Max(1, viewport);
+                    _hScrollBar.Value = _horizontalOffset;
+                }
+
                 if (_scrollBar.Visible)
                 {
-                    Rectangle body = BodyRect;
+                    Rectangle rows = RowsRect;
                     _scrollBar.Bounds = new Rectangle(
                         CardRect.Right - Ui.S(4) - ScrollWidth,
-                        body.Top + Ui.S(4),
+                        rows.Top + Ui.S(4),
                         ScrollWidth,
-                        Math.Max(10, body.Height - Ui.S(8)));
+                        Math.Max(10, rows.Height - Ui.S(8)));
+                }
+                if (_hScrollBar != null && _hScrollBar.Visible)
+                {
+                    int width = CardRect.Width - Ui.S(8) - (vVisible ? ScrollWidth + Ui.S(4) : 0);
+                    _hScrollBar.Bounds = new Rectangle(
+                        CardRect.X + Ui.S(4),
+                        BodyRect.Bottom - Ui.S(4) - HorizontalScrollHeight,
+                        Math.Max(10, width),
+                        HorizontalScrollHeight);
                 }
             }
             finally
@@ -489,11 +600,11 @@ namespace PowerFTP
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            SyncScrollBar();
+            SyncScrollBars();
             if (EnsureSortColumnVisible())
             {
                 RebuildView();
-                SyncScrollBar();
+                SyncScrollBars();
             }
             Invalidate();
         }
@@ -532,7 +643,7 @@ namespace PowerFTP
                 DrawHeader(g, p, header);
 
                 // Rows clipped to the card below the header.
-                Rectangle body = BodyRect;
+                Rectangle body = RowsRect;
                 using (Region bodyRegion = new Region(cardPath))
                 {
                     bodyRegion.Intersect(body);
@@ -585,12 +696,18 @@ namespace PowerFTP
 
         private void DrawHeader(Graphics g, ThemePalette p, Rectangle header)
         {
-            int nameX = CheckX + HeaderBoxSize + Ui.S(14);
+            int nameX = NameX;
             float box = HeaderBoxSize;
             RectangleF selectBox = new RectangleF(CheckX, header.Y + (header.Height - box) / 2f, box, box);
             bool all = _items.Count > 0 && _checkedItems.Count == _items.Count;
             bool some = _checkedItems.Count > 0 && !all;
             DrawCheckBox(g, p, selectBox, all, some, Ui.Sf(1.8f));
+
+            GraphicsState savedState = g.Save();
+            using (Region dataClip = new Region(new Rectangle(DataLeft, header.Y, Math.Max(0, RowRight - DataLeft), header.Height)))
+            {
+                g.SetClip(dataClip, CombineMode.Intersect);
+            }
 
             Color muted = p.TextSecondary;
             Color active = p.Text;
@@ -623,8 +740,9 @@ namespace PowerFTP
             if (_sortColumn == "Size") DrawSortArrow(g, p, SizeRight - Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
 
             Color dateColor = _sortColumn == "Modified" ? active : muted;
-            Ui.DrawText(g, "Modified", Ui.SmallStrong, dateColor, new RectangleF(DateX, header.Y, Math.Max(0, RowRight - DateX - Ui.S(2)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+            Ui.DrawText(g, "Modified", Ui.SmallStrong, dateColor, new RectangleF(DateX, header.Y, Math.Max(0, _modifiedColumnWidth - Ui.S(2)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
             if (_sortColumn == "Modified") DrawSortArrow(g, p, DateX + Ui.MeasureTextWidth("Modified", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+            g.Restore(savedState);
         }
 
         private void DrawSortArrow(Graphics g, ThemePalette p, float x, float centerY, bool ascending)
@@ -673,6 +791,12 @@ namespace PowerFTP
                 RectangleF checkRect = new RectangleF(CheckX, y + (rowHeight - boxSize) / 2f, boxSize, boxSize);
                 DrawCheckBox(g, p, checkRect, isChecked, false, Ui.Sf(1.9f));
 
+                GraphicsState dataState = g.Save();
+                using (Region dataClip = new Region(new Rectangle(DataLeft, body.Top, Math.Max(0, RowRight - DataLeft), body.Height)))
+                {
+                    g.SetClip(dataClip, CombineMode.Intersect);
+                }
+
                 float iconSize = Ui.Sf(22f);
                 float iconY = y + (rowHeight - iconSize) / 2f;
                 if (entry.IsDirectory)
@@ -704,7 +828,8 @@ namespace PowerFTP
                 }
                 string sizeText = entry.IsDirectory ? Ui.Dash : Ui.FormatSize(entry.Size);
                 Ui.DrawText(g, sizeText, Ui.Small, p.TextSecondary, new RectangleF(SizeX, y, Math.Max(0, SizeRight - SizeX), rowHeight), StringAlignment.Far, StringAlignment.Center, true);
-                Ui.DrawText(g, Ui.FormatDate(entry.Modified), Ui.Small, p.TextSecondary, new RectangleF(DateX, y, Math.Max(0, RowRight - DateX), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
+                Ui.DrawText(g, Ui.FormatDate(entry.Modified), Ui.Small, p.TextSecondary, new RectangleF(DateX, y, Math.Max(0, _modifiedColumnWidth), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
+                g.Restore(dataState);
 
                 if (i < _view.Count - 1 && y + rowHeight < body.Bottom)
                 {
@@ -787,7 +912,7 @@ namespace PowerFTP
         private int RowAt(Point location)
         {
             if (_busy) return -1;
-            Rectangle body = BodyRect;
+            Rectangle body = RowsRect;
             if (location.Y < body.Top || location.Y >= body.Bottom) return -1;
             int index = _topRow + (location.Y - body.Top) / RowHeight;
             if (index < 0 || index >= _view.Count) return -1;
@@ -816,20 +941,118 @@ namespace PowerFTP
             if (!header.Contains(location)) return null;
             if (InSelectAllBox(location)) return "All";
             int x = location.X;
-            if (x >= NameX - Ui.S(2) && x < NameRight + Ui.S(2)) return "Name";
-            if (ShowExtensionColumn)
-            {
-                int extensionRight = _remoteColumns ? PermissionX : SizeX;
-                if (x >= ExtensionX - Ui.S(6) && x < extensionRight - Ui.S(6)) return "Extension";
-            }
+            if (x < DataLeft || x > RowRight) return null;
+            if (x < ExtensionX) return "Name";
+            if (x < (_remoteColumns ? PermissionX : SizeX)) return "Extension";
             if (_remoteColumns)
             {
-                if (x >= PermissionX - Ui.S(6) && x < OwnerX - Ui.S(6)) return "Permission";
-                if (x >= OwnerX - Ui.S(6) && x < SizeX - Ui.S(6)) return "Owner";
+                if (x < OwnerX) return "Permission";
+                if (x < SizeX) return "Owner";
             }
-            if (x >= SizeX - Ui.S(6) && x < DateX - Ui.S(6)) return "Size";
-            if (x >= DateX - Ui.S(6)) return "Modified";
+            if (x < DateX) return "Size";
+            if (x < ContentRight) return "Modified";
             return null;
+        }
+
+        private string HeaderColumnBoundaryAt(Point location)
+        {
+            if (_busy) return null;
+            Rectangle header = HeaderRect;
+            if (!header.Contains(location)) return null;
+            int x = location.X;
+            if (x < DataLeft - Ui.S(4) || x > RowRight + Ui.S(4)) return null;
+            int tolerance = Ui.S(4);
+            if (Math.Abs(x - ExtensionX) <= tolerance) return "Name";
+            if (_remoteColumns)
+            {
+                if (Math.Abs(x - PermissionX) <= tolerance) return "Extension";
+                if (Math.Abs(x - OwnerX) <= tolerance) return "Permission";
+                if (Math.Abs(x - SizeX) <= tolerance) return "Owner";
+            }
+            else if (Math.Abs(x - SizeX) <= tolerance)
+            {
+                return "Extension";
+            }
+            if (Math.Abs(x - DateX) <= tolerance) return "Size";
+            if (Math.Abs(x - ContentRight) <= tolerance) return "Modified";
+            return null;
+        }
+
+        private int GetColumnWidth(string column)
+        {
+            if (column == "Name") return _autoColumns ? Math.Max(MinimumNameWidth, _nameColumnWidth) : _nameColumnWidth;
+            if (column == "Extension") return _extensionColumnWidth;
+            if (column == "Permission") return _permissionColumnWidth;
+            if (column == "Owner") return _ownerColumnWidth;
+            if (column == "Size") return _sizeColumnWidth;
+            if (column == "Modified") return _modifiedColumnWidth;
+            return 0;
+        }
+
+        private void SetColumnWidth(string column, int width)
+        {
+            int min = Ui.S(48);
+            if (column == "Name") min = MinimumNameWidth;
+            else if (column == "Modified") min = Ui.S(64);
+            if (width < min) width = min;
+            if (column == "Name") _nameColumnWidth = width;
+            else if (column == "Extension") _extensionColumnWidth = width;
+            else if (column == "Permission") _permissionColumnWidth = width;
+            else if (column == "Owner") _ownerColumnWidth = width;
+            else if (column == "Size") _sizeColumnWidth = width;
+            else if (column == "Modified") _modifiedColumnWidth = width;
+        }
+
+        private void MaterializeColumnWidths()
+        {
+            if (!_autoColumns) return;
+            _nameColumnWidth = EffectiveNameWidth;
+            _autoColumns = false;
+        }
+
+        private void BeginColumnResize(string column, int mouseX)
+        {
+            _resizingColumn = true;
+            _resizeColumn = column ?? "";
+            _resizeStartX = mouseX;
+            _resizeStartWidth = _resizeColumn == "Name" ? EffectiveNameWidth : GetColumnWidth(_resizeColumn);
+            Capture = true;
+            Cursor = Cursors.SizeWE;
+        }
+
+        private void UpdateColumnResize(int mouseX)
+        {
+            if (!_resizingColumn) return;
+            int delta = mouseX - _resizeStartX;
+            if (delta == 0) return;
+            MaterializeColumnWidths();
+            int width = _resizeStartWidth + delta;
+            SetColumnWidth(_resizeColumn, width);
+            SyncScrollBars();
+            Invalidate();
+        }
+
+        private void EndColumnResize()
+        {
+            if (!_resizingColumn) return;
+            _resizingColumn = false;
+            _resizeColumn = "";
+            Capture = false;
+            Cursor = Cursors.Default;
+            SyncScrollBars();
+            Invalidate();
+        }
+
+        private void SetHorizontalOffset(int value)
+        {
+            int viewport = Math.Max(0, RowRight - DataLeft);
+            int content = EffectiveNameWidth + TailColumnWidth;
+            int max = Math.Max(0, content - viewport);
+            int next = Math.Max(0, Math.Min(max, value));
+            if (next == _horizontalOffset) return;
+            _horizontalOffset = next;
+            if (_hScrollBar != null && _hScrollBar.Visible) _hScrollBar.Value = next;
+            Invalidate();
         }
 
         private void MoveSelection(int direction)
@@ -868,6 +1091,8 @@ namespace PowerFTP
             if (_busy) return;
             if (e.KeyCode == Keys.Up) { e.Handled = true; MoveSelection(-1); }
             else if (e.KeyCode == Keys.Down) { e.Handled = true; MoveSelection(1); }
+            else if (e.KeyCode == Keys.Left) { e.Handled = true; SetHorizontalOffset(_horizontalOffset - Ui.S(48)); }
+            else if (e.KeyCode == Keys.Right) { e.Handled = true; SetHorizontalOffset(_horizontalOffset + Ui.S(48)); }
             else if (e.KeyCode == Keys.Home) { e.Handled = true; if (_view.Count > 0) SetSelectionAndReveal(0); }
             else if (e.KeyCode == Keys.End) { e.Handled = true; if (_view.Count > 0) SetSelectionAndReveal(_view.Count - 1); }
             else if (e.KeyCode == Keys.PageUp) { e.Handled = true; MoveSelection(-Math.Max(1, VisibleRowCount - 1)); }
@@ -936,13 +1161,29 @@ namespace PowerFTP
                 _hoverRow = -1;
                 Invalidate();
             }
-            Cursor = Cursors.Default;
+            if (!_resizingColumn) Cursor = Cursors.Default;
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left) CancelLongPress();
+            if (e.Button == MouseButtons.Left)
+            {
+                CancelLongPress();
+                EndColumnResize();
+            }
             base.OnMouseUp(e);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (_resizingColumn && !Capture)
+            {
+                _resizingColumn = false;
+                _resizeColumn = "";
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
         }
 
         private void ArmLongPress(Point location)
@@ -993,18 +1234,28 @@ namespace PowerFTP
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_resizingColumn)
+            {
+                UpdateColumnResize(e.X);
+                return;
+            }
             if (_longPressArmed && (Math.Abs(e.X - _longPressStart.X) > Ui.S(10) || Math.Abs(e.Y - _longPressStart.Y) > Ui.S(10)))
             {
                 CancelLongPress();
             }
             int row = RowAt(e.Location);
             string headerColumn = HeaderColumnAt(e.Location);
+            string boundary = HeaderColumnBoundaryAt(e.Location);
             if (row != _hoverRow)
             {
                 _hoverRow = row;
                 Invalidate();
             }
-            if (!_busy && (row >= 0 || headerColumn != null))
+            if (!_busy && boundary != null)
+            {
+                Cursor = Cursors.SizeWE;
+            }
+            else if (!_busy && (row >= 0 || headerColumn != null))
             {
                 Cursor = Cursors.Hand;
             }
@@ -1026,11 +1277,17 @@ namespace PowerFTP
             }
             if (e.Button != MouseButtons.Left) return;
             Focus();
-            if (e.Clicks == 1 && BodyRect.Contains(e.Location)) ArmLongPress(e.Location);
+            if (e.Clicks == 1 && RowsRect.Contains(e.Location)) ArmLongPress(e.Location);
             if (_busy) return;
 
             if (HeaderRect.Contains(e.Location) && !BodyRect.Contains(e.Location))
             {
+                string boundary = HeaderColumnBoundaryAt(e.Location);
+                if (boundary != null)
+                {
+                    BeginColumnResize(boundary, e.X);
+                    return;
+                }
                 string column = HeaderColumnAt(e.Location);
                 if (e.Clicks >= 2) return;
                 if (column == "All") CheckAll();
@@ -1041,7 +1298,7 @@ namespace PowerFTP
             int index = RowAt(e.Location);
             if (index < 0) return;
             FileEntry entry = _view[index];
-            RectangleF checkRect = new RectangleF(CheckX, BodyRect.Top + (index - _topRow) * RowHeight + (RowHeight - CheckBoxSize) / 2f, CheckBoxSize, CheckBoxSize);
+            RectangleF checkRect = new RectangleF(CheckX, RowsRect.Top + (index - _topRow) * RowHeight + (RowHeight - CheckBoxSize) / 2f, CheckBoxSize, CheckBoxSize);
             bool onCheckBox = InRowCheckBox(checkRect, e.Location);
 
             if (e.Clicks >= 2)
@@ -1081,6 +1338,13 @@ namespace PowerFTP
         {
             base.OnMouseWheel(e);
             if (_busy) return;
+            if ((ModifierKeys & Keys.Shift) == Keys.Shift)
+            {
+                int horizontal = e.Delta / 120;
+                if (horizontal == 0) horizontal = Math.Sign(e.Delta);
+                SetHorizontalOffset(_horizontalOffset - horizontal * Ui.S(72));
+                return;
+            }
             int step = 3 * Math.Sign(e.Delta);
             if (step == 0) return;
             int next = _topRow - step;
