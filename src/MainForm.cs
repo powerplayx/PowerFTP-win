@@ -1473,7 +1473,9 @@ namespace PowerFTP
             _remoteOpBusy = true;
             try
             {
-                List<string> failures = await Task.Run(delegate
+                List<string> failures = Dialogs.WaitFor(this, "Deleting remote items",
+                    "Please wait while the selected remote items and their contents are deleted. This may take a while.",
+                    delegate
                 {
                     List<string> failed = new List<string>();
                     for (int i = 0; i < targets.Count; i++)

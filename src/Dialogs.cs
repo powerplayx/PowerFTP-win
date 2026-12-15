@@ -183,6 +183,18 @@ namespace PowerFTP
             MessageDialog.Show(owner, title, message, MessageKind.Error, "Close", null, false);
         }
 
+        public static T WaitFor<T>(Control owner, string title, string message, Func<T> work)
+        {
+            using (WaitDialog<T> dialog = new WaitDialog<T>(title, message, work))
+            {
+                Form ownerForm = owner == null ? null : owner.FindForm();
+                if (ownerForm != null && ownerForm.Visible && ownerForm.IsHandleCreated) dialog.ShowDialog(ownerForm);
+                else dialog.ShowDialog();
+                if (dialog.WorkError != null) throw dialog.WorkError;
+                return dialog.Result;
+            }
+        }
+
         public static bool Confirm(Control owner, string title, string message, string confirmText, bool danger)
         {
             return MessageDialog.Show(owner, title, message, danger ? MessageKind.Warning : MessageKind.Question,
