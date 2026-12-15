@@ -68,10 +68,34 @@ namespace PowerFTP
 
         public List<FileEntry> ListDirectory(string remoteDirectory, CancellationToken ct)
         {
+            return ListDirectoryCore(remoteDirectory, false, ct);
+        }
+
+        private List<FileEntry> ListDirectoryForDelete(string remoteDirectory, CancellationToken ct)
+        {
+            // FtpWebRequest has no API for LIST options. Appending " -a" to the URI
+            // makes it send LIST -a, which many FTP servers use to include dotfiles.
+            // Without that, RMD fails on a folder whose remaining entries are hidden.
+            try
+            {
+                return ListDirectoryCore(remoteDirectory, true, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return ListDirectoryCore(remoteDirectory, false, ct);
+            }
+        }
+
+        private List<FileEntry> ListDirectoryCore(string remoteDirectory, bool includeHidden, CancellationToken ct)
+        {
             string normalized = NormalizeRemoteDirectory(remoteDirectory);
             try
             {
-                FtpWebRequest request = CreateRequest(normalized, WebRequestMethods.Ftp.ListDirectoryDetails, true, ct);
+                FtpWebRequest request = CreateListingRequest(normalized, includeHidden);
                 using (ct.Register(delegate { AbortQuietly(request); }))
                 {
                     string text;
@@ -414,7 +438,7 @@ namespace PowerFTP
             List<FileEntry> entries;
             try
             {
-                entries = ListDirectory(remoteDirectory, ct);
+                entries = ListDirectoryForDelete(remoteDirectory, ct);
             }
             catch (OperationCanceledException)
             {
@@ -486,6 +510,21 @@ namespace PowerFTP
         private FtpWebRequest CreateRequest(string remotePath, string method, bool directory, CancellationToken ct)
         {
             Uri uri = BuildUri(remotePath, directory);
+            return CreateRequest(uri, method);
+        }
+
+        private FtpWebRequest CreateListingRequest(string normalizedRemoteDirectory, bool includeHidden)
+        {
+            Uri uri = BuildUri(normalizedRemoteDirectory, true);
+            if (includeHidden)
+            {
+                uri = new Uri(uri.AbsoluteUri + " -a", UriKind.Absolute);
+            }
+            return CreateRequest(uri, WebRequestMethods.Ftp.ListDirectoryDetails);
+        }
+
+        private FtpWebRequest CreateRequest(Uri uri, string method)
+        {
             FtpWebRequest request = (FtpWebRequest)WebRequest.Create(uri);
             request.Method = method;
             request.Credentials = BuildCredentials();

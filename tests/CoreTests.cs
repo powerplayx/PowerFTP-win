@@ -742,6 +742,20 @@ namespace PowerFTP.Tests
                         List<string> retryLocked = service.DeleteRemoteDirectoryRecursive("/LockedTree", null, CancellationToken.None);
                         Equal(0, retryLocked.Count, "locked remote tree retry failures");
                         Assert(!Directory.Exists(lockedTree), "locked remote tree should be deleted after release");
+
+                        string hiddenTree = Path.Combine(root, "HiddenTree");
+                        Directory.CreateDirectory(Path.Combine(hiddenTree, ".hidden-dir"));
+                        File.WriteAllText(Path.Combine(hiddenTree, "visible.txt"), "visible");
+                        File.WriteAllText(Path.Combine(hiddenTree, ".htaccess"), "hidden");
+                        File.WriteAllText(Path.Combine(hiddenTree, ".hidden-dir", "deep.txt"), "deep");
+                        server.HideDotFilesForTest = true;
+                        List<FileEntry> normalHidden = service.ListDirectory("/HiddenTree", CancellationToken.None);
+                        Equal(1, normalHidden.Count, "hidden listing count without -a");
+                        Equal("visible.txt", normalHidden[0].Name, "only the visible file is listed without -a");
+                        List<string> hiddenFailures = service.DeleteRemoteDirectoryRecursive("/HiddenTree", null, CancellationToken.None);
+                        Equal(0, hiddenFailures.Count, "hidden remote tree delete failures");
+                        Assert(!Directory.Exists(hiddenTree), "hidden remote tree should be deleted");
+                        server.HideDotFilesForTest = false;
                     }
 
                     SiteProfile wrong = site.Clone();

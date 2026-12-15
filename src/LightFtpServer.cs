@@ -64,6 +64,9 @@ namespace PowerFTP
             get { return _rootPath; }
         }
 
+        // Test hook that emulates FTP servers which omit dot files unless LIST -a is requested.
+        internal bool HideDotFilesForTest { get; set; }
+
         public int ClientCount
         {
             get
@@ -857,6 +860,7 @@ namespace PowerFTP
             private bool HandleListing(bool namesOnly, string arg)
             {
                 string targetArg = arg;
+                bool includeHidden = false;
                 if (targetArg.Length > 0)
                 {
                     string[] tokens = targetArg.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
@@ -864,7 +868,11 @@ namespace PowerFTP
                     bool pathStarted = false;
                     for (int i = 0; i < tokens.Length; i++)
                     {
-                        if (!pathStarted && tokens[i].StartsWith("-", StringComparison.Ordinal)) continue;
+                        if (!pathStarted && tokens[i].StartsWith("-", StringComparison.Ordinal))
+                        {
+                            if (tokens[i].IndexOf('a') > 0) includeHidden = true;
+                            continue;
+                        }
                         pathStarted = true;
                         pathParts.Add(tokens[i]);
                     }
@@ -878,7 +886,7 @@ namespace PowerFTP
                     Send("550 Failed to list directory.");
                     return true;
                 }
-                string listing = BuildListing(localPath, namesOnly);
+                string listing = BuildListing(localPath, namesOnly, includeHidden);
                 if (listing == null)
                 {
                     Send("550 Failed to list directory.");
@@ -1096,7 +1104,7 @@ namespace PowerFTP
                 return true;
             }
 
-            private string BuildListing(string localPath, bool namesOnly)
+            private string BuildListing(string localPath, bool namesOnly, bool includeHidden)
             {
                 try
                 {
@@ -1113,6 +1121,7 @@ namespace PowerFTP
                             string entry = entries[i];
                             string name = Path.GetFileName(entry);
                             if (!IsSafeSegment(name)) continue;
+                            if (_owner.HideDotFilesForTest && !includeHidden && name.StartsWith(".", StringComparison.Ordinal)) continue;
                             FileAttributes attributes;
                             try { attributes = File.GetAttributes(entry); }
                             catch { continue; }
