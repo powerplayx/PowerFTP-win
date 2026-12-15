@@ -24,7 +24,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
 - **Connection tester** — test a profile from the editor before saving it.
-- **Dark and light themes** — switch instantly from the header; the choice is remembered.
+- **Dark and light themes** — choose Light or Dark from the theme drop-down in the header; the choice is remembered.
 - **Transfers** — upload/download files, folders, and nested folder trees; up to two files transfer at once for faster batches; overwrite confirmation; live progress with the percentage shown before the file name; queue dialog; cancel the current transfer.
 - **Explorer drag-and-drop** — drop files or folders from Windows Explorer onto the remote pane to upload them, or onto the local pane to copy them into the current local folder. Drop targets highlight, folders recurse, and existing items are confirmed before overwriting.
 - **File management** — New folder, Rename, and recursive Delete for both local and remote panes; read-only local items are handled and failed items are reported without stopping the rest of the deletion.

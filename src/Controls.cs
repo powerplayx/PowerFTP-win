@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -1083,6 +1084,197 @@ namespace PowerFTP
                     g.DrawPath(pen, Ui.RoundedRect(new RectangleF(Ui.Sf(2.5f), Ui.Sf(2.5f), Width - Ui.Sf(5f), Height - Ui.Sf(5f)), Ui.Sf(8f)));
                 }
             }
+        }
+    }
+
+    public sealed class ThemeComboBox : Control, IThemed
+    {
+        private bool _hover;
+        private bool _pressed;
+
+        public event EventHandler ThemeChanged;
+
+        public ThemeComboBox()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            SetStyle(ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, false);
+            TabStop = true;
+            Height = Ui.S(46);
+            Width = Ui.S(132);
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.ComboBox;
+            AccessibleName = "Theme";
+            BackColor = ThemeManager.Current.Window;
+            UpdateAccessibleDescription();
+        }
+
+        public void ApplyTheme()
+        {
+            UpdateAccessibleDescription();
+            Invalidate();
+        }
+
+        private void UpdateAccessibleDescription()
+        {
+            AccessibleDescription = "Choose Light or Dark theme. Current theme: " + (ThemeManager.IsDark ? "Dark" : "Light") + ".";
+        }
+
+        private void SelectTheme(bool dark)
+        {
+            string wanted = dark ? "dark" : "light";
+            if ((ThemeManager.IsDark && dark) || (!ThemeManager.IsDark && !dark)) return;
+            ThemeManager.SetTheme(wanted);
+            Invalidate();
+            EventHandler handler = ThemeChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void ShowMenu()
+        {
+            List<PopupMenuItem> items = new List<PopupMenuItem>();
+            PopupMenuItem light = new PopupMenuItem();
+            light.Text = "Light";
+            light.Icon = AppIcon.Sun;
+            light.IsSelected = !ThemeManager.IsDark;
+            light.Action = delegate { SelectTheme(false); };
+            items.Add(light);
+
+            PopupMenuItem dark = new PopupMenuItem();
+            dark.Text = "Dark";
+            dark.Icon = AppIcon.Moon;
+            dark.IsSelected = ThemeManager.IsDark;
+            dark.Action = delegate { SelectTheme(true); };
+            items.Add(dark);
+
+            int logicalWidth = Math.Max(140, (int)Math.Round(Width / Ui.Scale));
+            MenuPopup menu = new MenuPopup(items, logicalWidth);
+            menu.ShowFor(this);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                Focus();
+                _pressed = true;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            bool open = _pressed && Enabled && ClientRectangle.Contains(e.Location);
+            _pressed = false;
+            Invalidate();
+            if (!open) return;
+            int since = unchecked(Environment.TickCount - MenuPopup.LastClosedTick);
+            if (since >= 0 && since < 220) return;
+            ShowMenu();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.F4) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!Enabled) return;
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || e.KeyCode == Keys.F4)
+            {
+                e.Handled = true;
+                ShowMenu();
+            }
+            else if (e.KeyCode == Keys.Up)
+            {
+                e.Handled = true;
+                SelectTheme(false);
+            }
+            else if (e.KeyCode == Keys.Down)
+            {
+                e.Handled = true;
+                SelectTheme(true);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            ThemePalette p = ThemeManager.Current;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            RectangleF outer = new RectangleF(Ui.Sf(1f), Ui.Sf(1f), Width - Ui.Sf(2f), Height - Ui.Sf(2f));
+            Color fill = !Enabled ? p.SurfaceAlt : (_pressed ? p.SurfaceAlt : (_hover ? p.ButtonHover : p.Button));
+            Color border = _pressed ? p.BorderStrong : p.Border;
+            Color foreground = Enabled ? p.Text : p.TextMuted;
+            Ui.DrawRounded(g, outer, Ui.Sf(10f), fill, border, Ui.Sf(1f));
+            if (Focused && Enabled)
+            {
+                using (Pen pen = new Pen(p.Accent, Ui.Sf(1.6f)))
+                {
+                    g.DrawPath(pen, Ui.RoundedRect(new RectangleF(Ui.Sf(2.5f), Ui.Sf(2.5f), Width - Ui.Sf(5f), Height - Ui.Sf(5f)), Ui.Sf(8f)));
+                }
+            }
+
+            bool dark = ThemeManager.IsDark;
+            string label = dark ? "Dark" : "Light";
+            AppIcon icon = dark ? AppIcon.Moon : AppIcon.Sun;
+            float iconSize = Ui.Sf(16f);
+            float left = Ui.Sf(12f);
+            AppIcons.Draw(g, icon, new RectangleF(left, (Height - iconSize) / 2f, iconSize, iconSize),
+                Enabled ? p.Accent : p.TextMuted, 1.9f);
+
+            float chevron = Ui.Sf(14f);
+            float chevronRight = Width - Ui.Sf(11f);
+            AppIcons.Draw(g, AppIcon.ChevronDown,
+                new RectangleF(chevronRight - chevron, (Height - chevron) / 2f, chevron, chevron),
+                Enabled ? p.TextSecondary : p.TextMuted, 1.9f);
+
+            float textLeft = left + iconSize + Ui.Sf(8f);
+            float textRight = Math.Max(textLeft, chevronRight - chevron - Ui.Sf(4f));
+            Ui.DrawText(g, label, Ui.BodyStrong, foreground,
+                new RectangleF(textLeft, 0f, textRight - textLeft, Height), StringAlignment.Near, StringAlignment.Center, true);
         }
     }
 
