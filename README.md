@@ -25,7 +25,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Dark and light themes** — switch instantly from the header; the choice is remembered.
 - **Transfers** — upload/download files, folders, and nested folder trees; overwrite confirmation; live progress with the percentage shown before the file name; queue dialog; cancel the current transfer.
 - **Explorer drag-and-drop** — drop files or folders from Windows Explorer onto the remote pane to upload them, or onto the local pane to copy them into the current local folder. Drop targets highlight, folders recurse, and existing items are confirmed before overwriting.
-- **File management** — New folder, Rename, and recursive Delete for both local and remote panes.
+- **File management** — New folder, Rename, and recursive Delete for both local and remote panes; read-only local items are handled and failed items are reported without stopping the rest of the deletion.
 - **Export and import sites** — portable JSON export via the header or the site manager; passwords are omitted unless explicitly included.
 - **Touch check-box selection** — check any number of rows, or highlight a single row when nothing is checked.
 - **Selection menu and folder tree** — long-press or right-click a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**; hotkeys **Ctrl+A**, **Ctrl+U**, and **Ctrl+T**; the tree browses local drives and remote FTP folders lazily.
@@ -118,7 +118,7 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 - **Check boxes** are the primary multi-selection method. The header check box selects or clears all items in the current folder.
 - If nothing is checked, actions use the **highlighted row**. This keeps the app usable with a single tap on a file.
 - **New folder**, **Rename**, and **Delete** sit at the bottom of each pane and act on the checked items, or the highlighted item.
-- Deleting folders deletes their contents recursively after a confirmation prompt.
+- Deleting folders deletes their contents recursively after a confirmation prompt. Read-only local files and folders are cleared when needed, and the built-in Serve listener also deletes read-only files and folders. If an item cannot be deleted (for example, another program holds it open or the remote server refuses the delete), PowerFTP continues with the rest of the selection and reports the paths that remain.
 - The **Name**, **File Extension**, **Permission** (remote), **Owner** (remote), **Size**, and **Modified** column headers sort the list. Folders always stay above files.
 - Extensions are shown without the leading dot, and folders show a dash for the extension. Permission and owner are remote-only and show a dash for DOS/IIS listings, which do not include that metadata. The local pane shows Name, File Extension, Size, and Modified; the remote pane adds Permission and Owner and hides File Extension on narrow windows to keep file names readable.
 - Local paths can be typed directly; remote paths are absolute FTP paths such as `/public_html/`. Press Enter to navigate.

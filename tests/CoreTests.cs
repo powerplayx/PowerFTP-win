@@ -30,6 +30,7 @@ namespace PowerFTP.Tests
             Run("unique names", TestUniqueNames);
             Run("local name sanitizing", TestSanitizeNames);
             Run("local file copy", TestLocalFileCopy);
+            Run("local file deletion", TestLocalFileDeletion);
             Run("queue batch counters", TestQueueBatchCounters);
             Run("built-in FTP server", TestBuiltInFtpServer);
             Run("built-in FTPS server", TestBuiltInFtpsServer);
@@ -429,6 +430,57 @@ namespace PowerFTP.Tests
             }
         }
 
+        private static void TestLocalFileDeletion()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "powerftp-delete-" + Guid.NewGuid().ToString("N"));
+            string tree = Path.Combine(root, "tree");
+            string locked = Path.Combine(root, "locked");
+            string lockedFile = Path.Combine(locked, "a-locked.txt");
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tree, "readonly", "sub"));
+                File.WriteAllText(Path.Combine(tree, "readonly", "sub", "a.txt"), "alpha");
+                File.WriteAllText(Path.Combine(tree, "readonly", "b.txt"), "beta");
+                File.WriteAllText(Path.Combine(tree, "top.txt"), "top");
+                File.SetAttributes(Path.Combine(tree, "readonly", "sub", "a.txt"), FileAttributes.ReadOnly);
+                File.SetAttributes(Path.Combine(tree, "readonly"), FileAttributes.ReadOnly);
+                File.SetAttributes(tree, FileAttributes.ReadOnly);
+
+                List<string> failures = LocalFileDeletion.DeletePaths(new string[] { tree });
+                Equal(0, failures.Count, "read-only tree deletion failures");
+                Assert(!Directory.Exists(tree), "read-only tree should be deleted");
+
+                Directory.CreateDirectory(locked);
+                File.WriteAllText(lockedFile, "locked");
+                File.WriteAllText(Path.Combine(locked, "m-middle.txt"), "middle");
+                File.WriteAllText(Path.Combine(locked, "z-other.txt"), "other");
+                using (FileStream hold = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    failures = LocalFileDeletion.DeletePaths(new string[] { locked });
+                    Assert(failures.Count > 0, "locked file should be reported");
+                    Assert(failures.Any(f => f.IndexOf("a-locked.txt", StringComparison.Ordinal) >= 0), "locked file path should be reported");
+                    Assert(!File.Exists(Path.Combine(locked, "m-middle.txt")), "middle siblings should still be deleted");
+                    Assert(!File.Exists(Path.Combine(locked, "z-other.txt")), "later siblings should still be deleted");
+                    Assert(File.Exists(lockedFile), "locked file should remain");
+                }
+
+                failures = LocalFileDeletion.DeletePaths(new string[] { locked });
+                Equal(0, failures.Count, "locked tree retry failures");
+                Assert(!Directory.Exists(locked), "locked tree should be deleted after release");
+            }
+            finally
+            {
+                try
+                {
+                    LocalFileDeletion.DeletePaths(new string[] { tree, locked });
+                    if (Directory.Exists(root)) Directory.Delete(root, true);
+                }
+                catch
+                {
+                }
+            }
+        }
+
         private static void TestQueueBatchCounters()
         {
             string dir = Path.Combine(Path.GetTempPath(), "powerftp-queue-" + Guid.NewGuid().ToString("N"));
@@ -655,6 +707,41 @@ namespace PowerFTP.Tests
                         service.RemoveDirectory("/Inbox/tree/", CancellationToken.None);
                         service.RemoveDirectory("/Inbox/", CancellationToken.None);
                         Assert(!Directory.Exists(Path.Combine(root, "Inbox")), "remote folder should be removable after emptying it");
+
+                        File.WriteAllText(Path.Combine(root, "read-only-file.txt"), "read only");
+                        File.SetAttributes(Path.Combine(root, "read-only-file.txt"), FileAttributes.ReadOnly);
+                        service.DeleteFile("/read-only-file.txt", CancellationToken.None);
+                        Assert(!File.Exists(Path.Combine(root, "read-only-file.txt")), "read-only remote file should be deleted");
+
+                        string readOnlyTree = Path.Combine(root, "ReadOnlyTree");
+                        Directory.CreateDirectory(Path.Combine(readOnlyTree, "inner"));
+                        File.WriteAllText(Path.Combine(readOnlyTree, "inner", "a.txt"), "alpha");
+                        File.WriteAllText(Path.Combine(readOnlyTree, "b.txt"), "beta");
+                        File.SetAttributes(Path.Combine(readOnlyTree, "inner", "a.txt"), FileAttributes.ReadOnly);
+                        File.SetAttributes(Path.Combine(readOnlyTree, "inner"), FileAttributes.ReadOnly);
+                        File.SetAttributes(readOnlyTree, FileAttributes.ReadOnly);
+                        List<string> readOnlyFailures = service.DeleteRemoteDirectoryRecursive("/ReadOnlyTree", null, CancellationToken.None);
+                        Equal(0, readOnlyFailures.Count, "read-only remote tree delete failures");
+                        Assert(!Directory.Exists(readOnlyTree), "read-only remote tree should be deleted");
+
+                        string lockedTree = Path.Combine(root, "LockedTree");
+                        Directory.CreateDirectory(lockedTree);
+                        string lockedRemoteFile = Path.Combine(lockedTree, "a-locked.txt");
+                        File.WriteAllText(lockedRemoteFile, "locked");
+                        File.WriteAllText(Path.Combine(lockedTree, "m-middle.txt"), "middle");
+                        File.WriteAllText(Path.Combine(lockedTree, "z-other.txt"), "other");
+                        using (FileStream hold = new FileStream(lockedRemoteFile, FileMode.Open, FileAccess.Read, FileShare.None))
+                        {
+                            List<string> lockedFailures = service.DeleteRemoteDirectoryRecursive("/LockedTree", null, CancellationToken.None);
+                            Assert(lockedFailures.Count > 0, "locked remote file should be reported");
+                            Assert(lockedFailures.Any(f => f.IndexOf("a-locked.txt", StringComparison.Ordinal) >= 0), "locked remote path should be reported");
+                            Assert(!File.Exists(Path.Combine(lockedTree, "m-middle.txt")), "middle remote files should still be deleted");
+                            Assert(!File.Exists(Path.Combine(lockedTree, "z-other.txt")), "later remote files should still be deleted");
+                            Assert(File.Exists(lockedRemoteFile), "locked remote file should remain");
+                        }
+                        List<string> retryLocked = service.DeleteRemoteDirectoryRecursive("/LockedTree", null, CancellationToken.None);
+                        Equal(0, retryLocked.Count, "locked remote tree retry failures");
+                        Assert(!Directory.Exists(lockedTree), "locked remote tree should be deleted after release");
                     }
 
                     SiteProfile wrong = site.Clone();

@@ -729,6 +729,7 @@ namespace PowerFTP
                     }
                     try
                     {
+                        ClearReadOnly(localPath);
                         File.Delete(localPath);
                         Send("250 File deleted.");
                     }
@@ -777,6 +778,7 @@ namespace PowerFTP
                     }
                     try
                     {
+                        ClearReadOnly(localPath);
                         Directory.Delete(localPath, false);
                         Send("250 Directory removed.");
                     }
@@ -1545,6 +1547,21 @@ namespace PowerFTP
             private static void TryDeleteFile(string path)
             {
                 try { if (File.Exists(path)) File.Delete(path); } catch { }
+            }
+
+            private static void ClearReadOnly(string path)
+            {
+                try
+                {
+                    FileAttributes attributes = File.GetAttributes(path);
+                    if ((attributes & FileAttributes.ReadOnly) != 0)
+                    {
+                        File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                    }
+                }
+                catch
+                {
+                }
             }
 
             private bool RequirePrivateData()

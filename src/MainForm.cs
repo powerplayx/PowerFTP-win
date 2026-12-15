@@ -1186,6 +1186,28 @@ namespace PowerFTP
             if (!_closing) await LoadLocalAsync(_localPath, false, false);
         }
 
+        private static string FormatDeleteFailures(IList<string> failures)
+        {
+            const int maxShown = 8;
+            int shown = Math.Min(maxShown, failures.Count);
+            string text = failures.Count == 1
+                ? "1 item could not be deleted:"
+                : failures.Count.ToString() + " items could not be deleted:";
+            text += Environment.NewLine + Environment.NewLine;
+            for (int i = 0; i < shown; i++)
+            {
+                if (i > 0) text += Environment.NewLine;
+                text += failures[i];
+            }
+            if (failures.Count > shown)
+            {
+                text += Environment.NewLine + "... and " + (failures.Count - shown).ToString() + " more.";
+            }
+            text += Environment.NewLine + Environment.NewLine +
+                "The rest of the selection was still processed. Close any program using the failed items or check their permissions, then try again.";
+            return text;
+        }
+
         private async void OnLocalDeleteClicked(object sender, EventArgs e)
         {
             if (_localOpBusy) { SetStatus("A local file operation is still running.", StatusTone.Normal); return; }
@@ -1200,11 +1222,19 @@ namespace PowerFTP
             {
                 List<string> paths = new List<string>();
                 for (int i = 0; i < entries.Count; i++) paths.Add(Path.Combine(_localPath, entries[i].Name));
-                await Task.Run(delegate
+                List<string> failures = await Task.Run(delegate
                 {
-                    for (int i = 0; i < paths.Count; i++) DeleteLocalPath(paths[i]);
+                    return LocalFileDeletion.DeletePaths(paths);
                 });
-                if (!_closing) SetStatus("Deleted " + Ui.Plural(entries.Count, "local item", "local items") + ".", StatusTone.Success);
+                if (failures.Count == 0)
+                {
+                    if (!_closing) SetStatus("Deleted " + Ui.Plural(entries.Count, "local item", "local items") + ".", StatusTone.Success);
+                }
+                else if (!_closing)
+                {
+                    Dialogs.Error(this, "Could not delete every item", FormatDeleteFailures(failures));
+                    SetStatus("Some local items could not be deleted.", StatusTone.Error);
+                }
             }
             catch (Exception ex)
             {
@@ -1215,31 +1245,6 @@ namespace PowerFTP
                 _localOpBusy = false;
             }
             if (!_closing) await LoadLocalAsync(_localPath, false, false);
-        }
-
-        private static void DeleteLocalPath(string path)
-        {
-            FileAttributes attributes = File.GetAttributes(path);
-            if ((attributes & FileAttributes.Directory) != 0)
-            {
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    Directory.Delete(path, false);
-                    return;
-                }
-                DirectoryInfo directory = new DirectoryInfo(path);
-                FileSystemInfo[] children = directory.GetFileSystemInfos();
-                for (int i = 0; i < children.Length; i++)
-                {
-                    DeleteLocalPath(children[i].FullName);
-                }
-                Directory.Delete(path, false);
-            }
-            else
-            {
-                if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-                File.Delete(path);
-            }
         }
 
         private async void OnLocalActivated(FileEntry entry)
@@ -1432,16 +1437,44 @@ namespace PowerFTP
             _remoteOpBusy = true;
             try
             {
-                await Task.Run(delegate
+                List<string> failures = await Task.Run(delegate
                 {
+                    List<string> failed = new List<string>();
                     for (int i = 0; i < targets.Count; i++)
                     {
                         FileEntry entry = targets[i];
-                        if (entry.IsDirectory) client.DeleteRemoteDirectoryRecursive(FtpClientService.CombineRemoteDirectory(directory, entry.Name), null, CancellationToken.None);
-                        else client.DeleteFile(FtpClientService.CombineRemotePath(directory, entry.Name), CancellationToken.None);
+                        string remotePath = entry.IsDirectory
+                            ? FtpClientService.CombineRemoteDirectory(directory, entry.Name)
+                            : FtpClientService.CombineRemotePath(directory, entry.Name);
+                        try
+                        {
+                            if (entry.IsDirectory)
+                            {
+                                List<string> childFailures = client.DeleteRemoteDirectoryRecursive(remotePath, null, CancellationToken.None);
+                                if (childFailures != null) failed.AddRange(childFailures);
+                            }
+                            else
+                            {
+                                client.DeleteFile(remotePath, CancellationToken.None);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            if (ex is OperationCanceledException) throw;
+                            failed.Add(remotePath + "  -  " + FtpClientService.DescribeException(ex));
+                        }
                     }
+                    return failed;
                 });
-                if (!_closing) SetStatus("Deleted " + Ui.Plural(targets.Count, "remote item", "remote items") + ".", StatusTone.Success);
+                if (failures.Count == 0)
+                {
+                    if (!_closing) SetStatus("Deleted " + Ui.Plural(targets.Count, "remote item", "remote items") + ".", StatusTone.Success);
+                }
+                else if (!_closing)
+                {
+                    Dialogs.Error(this, "Could not delete every remote item", FormatDeleteFailures(failures));
+                    SetStatus("Some remote items could not be deleted.", StatusTone.Error);
+                }
             }
             catch (Exception ex)
             {

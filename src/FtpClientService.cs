@@ -318,16 +318,18 @@ namespace PowerFTP
             }
         }
 
-        public void DeleteRemoteDirectoryRecursive(string remoteDirectory, Action<string> currentItem, CancellationToken ct)
+        public List<string> DeleteRemoteDirectoryRecursive(string remoteDirectory, Action<string> currentItem, CancellationToken ct)
         {
+            List<string> failures = new List<string>();
             try
             {
-                DeleteRemoteFolderRecursive(NormalizeRemoteDirectory(remoteDirectory), currentItem, ct, 0);
+                DeleteRemoteFolderRecursive(NormalizeRemoteDirectory(remoteDirectory), currentItem, ct, 0, failures);
             }
             catch (Exception ex)
             {
                 throw Translate(ex, ct);
             }
+            return failures;
         }
 
         private void UploadFolderRecursive(DirectoryInfo directory, string remoteDirectory, Action<long> bytes, Action<string> currentItem, CancellationToken ct, int depth)
@@ -399,26 +401,86 @@ namespace PowerFTP
             }
         }
 
-        private void DeleteRemoteFolderRecursive(string remoteDirectory, Action<string> currentItem, CancellationToken ct, int depth)
+        private bool DeleteRemoteFolderRecursive(
+            string remoteDirectory, Action<string> currentItem, CancellationToken ct, int depth, List<string> failures)
         {
             ct.ThrowIfCancellationRequested();
-            if (depth > MaxTreeDepth) throw new IOException("The remote folder tree is too deep to delete safely.");
-            List<FileEntry> entries = ListDirectory(remoteDirectory, ct);
+            if (depth > MaxTreeDepth)
+            {
+                failures.Add(remoteDirectory + "  -  The remote folder tree is too deep to delete safely.");
+                return false;
+            }
+
+            List<FileEntry> entries;
+            try
+            {
+                entries = ListDirectory(remoteDirectory, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failures.Add(remoteDirectory + "  -  " + DescribeException(ex));
+                return false;
+            }
+
+            bool contentsDeleted = true;
             foreach (FileEntry entry in entries)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!IsValidRemoteName(entry.Name)) continue;
-                if (entry.IsDirectory)
+                if (!IsValidRemoteName(entry.Name))
                 {
-                    DeleteRemoteFolderRecursive(CombineRemoteDirectory(remoteDirectory, entry.Name), currentItem, ct, depth + 1);
+                    failures.Add(remoteDirectory + "  -  The server returned an entry with an invalid name: " + entry.Name);
+                    contentsDeleted = false;
+                    continue;
                 }
-                else
+
+                string entryPath = entry.IsDirectory
+                    ? CombineRemoteDirectory(remoteDirectory, entry.Name)
+                    : CombineRemotePath(remoteDirectory, entry.Name);
+                try
                 {
-                    if (currentItem != null) currentItem(entry.Name);
-                    DeleteFile(CombineRemotePath(remoteDirectory, entry.Name), ct);
+                    if (entry.IsDirectory)
+                    {
+                        if (!DeleteRemoteFolderRecursive(entryPath, currentItem, ct, depth + 1, failures))
+                        {
+                            contentsDeleted = false;
+                        }
+                    }
+                    else
+                    {
+                        if (currentItem != null) currentItem(entry.Name);
+                        DeleteFile(entryPath, ct);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(entryPath + "  -  " + DescribeException(ex));
+                    contentsDeleted = false;
                 }
             }
-            RemoveDirectory(remoteDirectory, ct);
+
+            if (!contentsDeleted) return false;
+            try
+            {
+                RemoveDirectory(remoteDirectory, ct);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failures.Add(remoteDirectory + "  -  " + DescribeException(ex));
+                return false;
+            }
         }
 
         private FtpWebRequest CreateRequest(string remotePath, string method, bool directory, CancellationToken ct)
