@@ -55,6 +55,7 @@ namespace PowerFTP
         public string ServeUsername = "";
         public string ServePassword = "";
         public int ServePort = 2121;
+        public bool ServeUseTls = true;
     }
 
     public sealed class FileEntry

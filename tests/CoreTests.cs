@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 
@@ -29,6 +31,7 @@ namespace PowerFTP.Tests
             Run("local file copy", TestLocalFileCopy);
             Run("queue batch counters", TestQueueBatchCounters);
             Run("built-in FTP server", TestBuiltInFtpServer);
+            Run("built-in FTPS server", TestBuiltInFtpsServer);
             Run("FTP server protocol guard", TestFtpServerProtocolGuard);
 
             if (args.Length >= 5 && string.Equals(args[0], "ftp", StringComparison.OrdinalIgnoreCase))
@@ -66,6 +69,10 @@ namespace PowerFTP.Tests
                 _passed++;
                 Console.WriteLine("[PASS] " + name);
             }
+            catch (SkipTestException ex)
+            {
+                Console.WriteLine("[SKIP] " + name + ": " + ex.Message);
+            }
             catch (Exception ex)
             {
                 _failed++;
@@ -77,6 +84,11 @@ namespace PowerFTP.Tests
         private static void Assert(bool condition, string message)
         {
             if (!condition) throw new Exception(message);
+        }
+
+        private sealed class SkipTestException : Exception
+        {
+            public SkipTestException(string message) : base(message) { }
         }
 
         private static void Equal<T>(T expected, T actual, string label)
@@ -201,6 +213,7 @@ namespace PowerFTP.Tests
                 settings.ServeUsername = "receiver";
                 settings.ServePassword = "server-secret";
                 settings.ServePort = 2121;
+                settings.ServeUseTls = false;
                 storage.SaveSettings(settings);
                 AppSettings loaded = storage.LoadSettings();
                 Equal("light", loaded.Theme, "theme");
@@ -214,6 +227,7 @@ namespace PowerFTP.Tests
                 Equal("receiver", loaded.ServeUsername, "serve username");
                 Equal("server-secret", loaded.ServePassword, "serve password");
                 Equal(2121, loaded.ServePort, "serve port");
+                Equal(false, loaded.ServeUseTls, "serve TLS setting");
                 Assert(!File.ReadAllText(storage.SettingsFilePath).Contains("server-secret"), "serve password should be encrypted on disk");
                 Assert(storage.LastError == "", "storage error: " + storage.LastError);
 
@@ -225,6 +239,7 @@ namespace PowerFTP.Tests
                 Equal(true, legacy.ShowRemotePane, "legacy remote pane visibility default");
                 Equal("", legacy.ServeUsername, "legacy serve username default");
                 Equal(2121, legacy.ServePort, "legacy serve port default");
+                Equal(true, legacy.ServeUseTls, "legacy serve TLS default");
             }
             finally
             {
@@ -598,6 +613,121 @@ namespace PowerFTP.Tests
                     Assert(rejected, "server should reject a wrong password");
                     server.Stop();
                     Assert(!server.IsRunning, "server should stop");
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(work, true); } catch { }
+            }
+        }
+
+        private static void TestBuiltInFtpsServer()
+        {
+            string work = Path.Combine(Path.GetTempPath(), "powerftp-serve-ftps-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(work, "root");
+            string local = Path.Combine(work, "local");
+            string data = Path.Combine(work, "data");
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(local);
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(root, "welcome.txt"), "welcome");
+            try
+            {
+                X509Certificate2 certificate;
+                try
+                {
+                    certificate = FtpServerCertificateStore.LoadOrCreate(data);
+                }
+                catch (CryptographicException ex)
+                {
+                    if (ex.Message.IndexOf("Access is denied", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        throw new SkipTestException("certificate key storage is unavailable in this environment.");
+                    }
+                    throw;
+                }
+                using (X509Certificate2 cached = FtpServerCertificateStore.LoadOrCreate(data))
+                {
+                    Equal(certificate.Thumbprint, cached.Thumbprint, "FTPS certificate cache thumbprint");
+                    Assert(cached.HasPrivateKey, "cached FTPS certificate should keep its private key");
+                }
+
+                using (certificate)
+                using (LightFtpServer server = new LightFtpServer())
+                {
+                    int port = FindFreePort();
+                    server.Start(root, "tester", "s3cret", port, certificate);
+                    Assert(server.IsRunning, "FTPS server should be running");
+
+                    using (TcpClient client = new TcpClient())
+                    {
+                        client.Connect("127.0.0.1", port);
+                        using (NetworkStream stream = client.GetStream())
+                        using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), false, 4096, true))
+                        using (StreamWriter writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, true))
+                        {
+                            writer.NewLine = "\r\n";
+                            writer.AutoFlush = true;
+                            Assert(reader.ReadLine().StartsWith("220 ", StringComparison.Ordinal), "FTPS greeting");
+                            SendFtp(writer, "FEAT");
+                            Assert(reader.ReadLine().StartsWith("211-", StringComparison.Ordinal), "FTPS FEAT response");
+                            bool advertisedAuthTls = false;
+                            while (true)
+                            {
+                                string line = reader.ReadLine();
+                                if (line == null) break;
+                                if (line.StartsWith(" AUTH TLS", StringComparison.Ordinal)) advertisedAuthTls = true;
+                                if (line.StartsWith("211 ", StringComparison.Ordinal)) break;
+                            }
+                            Assert(advertisedAuthTls, "FTPS FEAT should advertise AUTH TLS");
+                            SendFtp(writer, "USER tester");
+                            Assert(reader.ReadLine().StartsWith("534 ", StringComparison.Ordinal), "plaintext USER must be rejected when FTPS is enabled");
+                        }
+                    }
+
+                    SiteProfile site = new SiteProfile();
+                    site.Id = "built-in-ftps";
+                    site.Name = "Built-in FTPS";
+                    site.Host = "127.0.0.1";
+                    site.Port = port;
+                    site.Username = "tester";
+                    site.Password = "s3cret";
+                    site.RemotePath = "/";
+                    site.Protocol = "ftps";
+                    site.TrustInvalidCertificate = true;
+                    site.PassiveMode = true;
+
+                    using (FtpClientService service = new FtpClientService(site))
+                    {
+                        List<FileEntry> initial = service.Connect(CancellationToken.None);
+                        Assert(initial.Any(e => e.Name == "welcome.txt" && !e.IsDirectory), "FTPS initial listing should contain welcome.txt");
+                        string uploadPath = Path.Combine(local, "secure.txt");
+                        File.WriteAllText(uploadPath, "encrypted transport");
+                        service.UploadFile(uploadPath, "/secure.txt", null, CancellationToken.None);
+                        Equal("encrypted transport", File.ReadAllText(Path.Combine(root, "secure.txt")), "FTPS upload content");
+                        string downloadPath = Path.Combine(local, "secure-download.txt");
+                        service.DownloadFile("/secure.txt", downloadPath, null, CancellationToken.None);
+                        Equal("encrypted transport", File.ReadAllText(downloadPath), "FTPS download content");
+                        Assert(service.ListDirectory("/", CancellationToken.None).Any(e => e.Name == "secure.txt"), "FTPS upload should be listed");
+                    }
+
+                    SiteProfile wrong = site.Clone();
+                    wrong.Password = "wrong-password";
+                    bool rejected = false;
+                    using (FtpClientService badClient = new FtpClientService(wrong))
+                    {
+                        try
+                        {
+                            badClient.Connect(CancellationToken.None);
+                        }
+                        catch (FtpClientException)
+                        {
+                            rejected = true;
+                        }
+                    }
+                    Assert(rejected, "FTPS server should reject a wrong password");
+                    server.Stop();
+                    Assert(!server.IsRunning, "FTPS server should stop");
                 }
             }
             finally

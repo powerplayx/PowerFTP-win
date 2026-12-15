@@ -4,17 +4,18 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 using System.Windows.Forms;
 
 namespace PowerFTP
 {
     /// <summary>
-    /// Non-modal control window for the built-in FTP server. The server itself lives in
+    /// Non-modal control window for the built-in FTP/FTPS server. The server itself lives in
     /// <see cref="LightFtpServer"/> and runs on background threads while this window is open.
     /// </summary>
     public sealed class ServeForm : ThemedForm
     {
-        private const string SubtitleText = "Run a lightweight FTP server on this PC. Another computer can upload files into the receive folder using the username, password, and port below.";
+        private const string SubtitleText = "Run a lightweight file server on this PC. Another computer can upload files into the receive folder using the username, password, port, and protocol below.";
 
         private readonly LightFtpServer _server;
         private readonly int _pad;
@@ -29,6 +30,8 @@ namespace PowerFTP
         private readonly int _passwordX;
         private readonly int _portLabelTop;
         private readonly int _portInputTop;
+        private readonly int _protocolLabelTop;
+        private readonly int _protocolInputTop;
         private readonly int _statusTop;
         private readonly int _statusHeight;
         private readonly int _buttonsTop;
@@ -36,23 +39,28 @@ namespace PowerFTP
         private readonly TextInput _usernameInput;
         private readonly TextInput _passwordInput;
         private readonly TextInput _portInput;
+        private readonly SegmentedControl _protocol;
         private readonly FlatButton _browseButton;
         private readonly FlatButton _showPasswordButton;
         private readonly FlatButton _startStopButton;
         private readonly FlatButton _closeButton;
+        private readonly string _dataDirectory;
 
         private bool _running;
         private bool _closing;
         private bool _suppressClosePrompt;
+        private bool _activeTls;
         private int _clientCount;
         private string _lastUploadText = "Waiting for uploads.";
         private string _error = "";
         private List<string> _addresses = new List<string>();
+        private X509Certificate2 _certificate;
 
         public event EventHandler RunningChanged;
 
-        public ServeForm(string root, string username, string password, int port, string fallbackLocalPath)
+        public ServeForm(string root, string username, string password, int port, bool useTls, string fallbackLocalPath, string dataDirectory)
         {
+            _dataDirectory = dataDirectory ?? "";
             _pad = Ui.S(28);
             _formWidth = Ui.S(680);
             int innerWidth = _formWidth - 2 * _pad;
@@ -112,6 +120,10 @@ namespace PowerFTP
             _portLabelTop = y;
             y += labelHeight + labelGap;
             _portInputTop = y;
+            y += inputHeight + rowGap;
+            _protocolLabelTop = y;
+            y += labelHeight + labelGap;
+            _protocolInputTop = y;
             y += inputHeight + Ui.S(18);
             _statusTop = y;
             _statusHeight = Ui.S(150);
@@ -190,6 +202,20 @@ namespace PowerFTP
             _portInput.InnerTextBox.MaxLength = 5;
             Controls.Add(_portInput);
 
+            _protocol = new SegmentedControl();
+            _protocol.BackColor = ThemeManager.Current.Window;
+            _protocol.Options = new string[] { "FTP", "FTPS (TLS)" };
+            _protocol.SelectedIndex = useTls ? 1 : 0;
+            _protocol.AccessibleName = "Protocol";
+            _protocol.Location = new Point(_pad, _protocolInputTop);
+            _protocol.Size = new Size(Ui.S(280), inputHeight);
+            _protocol.SelectedIndexChanged += delegate
+            {
+                _error = "";
+                Invalidate();
+            };
+            Controls.Add(_protocol);
+
             WatchForEdits(_rootInput);
             WatchForEdits(_usernameInput);
             WatchForEdits(_passwordInput);
@@ -254,6 +280,11 @@ namespace PowerFTP
                 }
                 return 2121;
             }
+        }
+
+        public bool UseTls
+        {
+            get { return _protocol.SelectedIndex == 1; }
         }
 
         public void CloseForOwner()
@@ -341,10 +372,28 @@ namespace PowerFTP
                 return;
             }
 
+            bool useTls = UseTls;
+            X509Certificate2 certificate = null;
             _error = "";
+            if (useTls)
+            {
+                try
+                {
+                    if (_certificate == null) _certificate = FtpServerCertificateStore.LoadOrCreate(_dataDirectory);
+                    certificate = _certificate;
+                }
+                catch (Exception ex)
+                {
+                    _error = "Could not prepare the self-signed FTPS certificate. " + ex.Message;
+                    Invalidate();
+                    try { _protocol.Focus(); } catch { }
+                    Dialogs.Error(this, "Could not start FTPS", "PowerFTP Serve could not create or load its self-signed FTPS certificate.\r\n\r\n" + ex.Message);
+                    return;
+                }
+            }
             try
             {
-                _server.Start(root, username, password, port);
+                _server.Start(root, username, password, port, certificate);
             }
             catch (FtpServerStartException ex)
             {
@@ -364,6 +413,7 @@ namespace PowerFTP
             }
 
             _running = true;
+            _activeTls = useTls;
             _clientCount = 0;
             _lastUploadText = "Waiting for uploads.";
             _addresses = FtpServerNetwork.GetLocalIPv4Addresses();
@@ -378,6 +428,7 @@ namespace PowerFTP
             if (!_running) return;
             try { _server.Stop(); } catch { }
             _running = false;
+            _activeTls = false;
             _clientCount = 0;
             _addresses = new List<string>();
             _error = "";
@@ -405,6 +456,7 @@ namespace PowerFTP
             _passwordInput.Enabled = enabled;
             _showPasswordButton.Enabled = enabled;
             _portInput.Enabled = enabled;
+            _protocol.Enabled = enabled;
         }
 
         private void UpdateStartStopButton()
@@ -462,6 +514,8 @@ namespace PowerFTP
         {
             _closing = true;
             try { _server.Dispose(); } catch { }
+            try { if (_certificate != null) _certificate.Dispose(); } catch { }
+            _certificate = null;
             base.OnFormClosed(e);
         }
 
@@ -552,6 +606,14 @@ namespace PowerFTP
             Ui.DrawText(g, "Use passive FTP on the other PC.", Ui.Small, p.TextSecondary,
                 new RectangleF(_pad + Ui.S(120) + Ui.S(16), _portInputTop, Math.Max(0, innerWidth - Ui.S(120) - Ui.S(16)), Ui.S(46)),
                 StringAlignment.Near, StringAlignment.Center, true);
+            Ui.DrawText(g, "Protocol", Ui.SmallStrong, p.TextSecondary,
+                new RectangleF(_pad, _protocolLabelTop, Ui.S(280), Ui.S(20)), StringAlignment.Near, StringAlignment.Center, true);
+            string protocolHint = UseTls
+                ? "Explicit TLS with a self-signed certificate."
+                : "Plain FTP is not encrypted.";
+            Ui.DrawText(g, protocolHint, Ui.Small, p.TextSecondary,
+                new RectangleF(_pad + Ui.S(280) + Ui.S(16), _protocolInputTop, Math.Max(0, innerWidth - Ui.S(280) - Ui.S(16)), Ui.S(46)),
+                StringAlignment.Near, StringAlignment.Center, true);
 
             RectangleF card = new RectangleF(_pad, _statusTop, innerWidth, _statusHeight);
             Ui.DrawRounded(g, card, Ui.Sf(12f), p.SurfaceAlt, p.Border, Ui.Sf(1f));
@@ -561,9 +623,10 @@ namespace PowerFTP
 
             string title;
             Color titleColor;
+            bool tls = _running ? _activeTls : UseTls;
             if (_running)
             {
-                title = "Server active on port " + _server.Port.ToString(CultureInfo.InvariantCulture);
+                title = (_activeTls ? "FTPS active on port " : "FTP active on port ") + _server.Port.ToString(CultureInfo.InvariantCulture);
                 titleColor = p.Accent;
             }
             else if (_error.Length > 0)
@@ -606,7 +669,9 @@ namespace PowerFTP
                     }
                     else
                     {
-                        lineB = "Use passive FTP on the other PC.";
+                        lineB = _activeTls
+                            ? "On the other PC, choose FTPS (TLS) and trust the self-signed certificate."
+                            : "Use passive FTP on the other PC.";
                     }
                 }
                 else
@@ -621,7 +686,9 @@ namespace PowerFTP
             {
                 lineA = _error.Length > 0 ? _error : "Start the server to receive files from another PC.";
                 colorA = _error.Length > 0 ? p.Danger : p.TextSecondary;
-                lineB = "Use passive FTP on the other PC.";
+                lineB = tls
+                    ? "On the other PC, choose FTPS (TLS) and trust the self-signed certificate."
+                    : "Use passive FTP on the other PC.";
             }
             Ui.DrawText(g, lineA, colorA == p.Accent ? Ui.BodyStrong : Ui.Body, colorA,
                 new RectangleF(cardX, lineTop, cardWidth, Ui.S(22)), StringAlignment.Near, StringAlignment.Center, true);
@@ -629,7 +696,10 @@ namespace PowerFTP
                 new RectangleF(cardX, lineTop + Ui.S(24), cardWidth, Ui.S(20)), StringAlignment.Near, StringAlignment.Center, true);
             Ui.DrawText(g, "Last received: " + _lastUploadText, Ui.Small, p.TextSecondary,
                 new RectangleF(cardX, lineTop + Ui.S(47), cardWidth, Ui.S(20)), StringAlignment.Near, StringAlignment.Center, true);
-            Ui.DrawText(g, "FTP is not encrypted. Use this on a trusted local network only.", Ui.Small, p.Warning,
+            string securityNote = tls
+                ? "FTPS uses a self-signed certificate. Use only on a trusted local network."
+                : "FTP is not encrypted. Use this on a trusted local network only.";
+            Ui.DrawText(g, securityNote, Ui.Small, p.Warning,
                 new RectangleF(cardX, _statusTop + _statusHeight - Ui.S(30), cardWidth, Ui.S(20)), StringAlignment.Near, StringAlignment.Center, true);
         }
     }

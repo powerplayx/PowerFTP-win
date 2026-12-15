@@ -669,7 +669,7 @@ namespace PowerFTP
                 return;
             }
             ServeForm form = new ServeForm(_settings.ServeRoot, _settings.ServeUsername, _settings.ServePassword,
-                _settings.ServePort, _localPath);
+                _settings.ServePort, _settings.ServeUseTls, _localPath, _storage.DataDirectory);
             form.RunningChanged += OnServeRunningChanged;
             form.FormClosed += OnServeFormClosed;
             _serveForm = form;
@@ -684,7 +684,7 @@ namespace PowerFTP
             if (_closing) return;
             if (running)
             {
-                SetStatus("FTP server listening on port " + form.Port.ToString() + ".", StatusTone.Success);
+                SetStatus((form.UseTls ? "FTPS" : "FTP") + " server listening on port " + form.Port.ToString() + ".", StatusTone.Success);
             }
             else
             {
@@ -710,6 +710,7 @@ namespace PowerFTP
             _settings.ServeUsername = form.Username;
             _settings.ServePassword = form.Password;
             _settings.ServePort = form.Port;
+            _settings.ServeUseTls = form.UseTls;
         }
 
         private void RefreshLocalAfterServe(ServeForm form)

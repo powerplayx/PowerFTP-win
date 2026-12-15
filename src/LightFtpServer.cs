@@ -4,14 +4,17 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 
 namespace PowerFTP
 {
     /// <summary>
-    /// Raised when the built-in FTP server cannot start. The message is suitable for
+    /// Raised when the built-in FTP/FTPS server cannot start. The message is suitable for
     /// display in the Serve window.
     /// </summary>
     public sealed class FtpServerStartException : Exception
@@ -21,10 +24,12 @@ namespace PowerFTP
     }
 
     /// <summary>
-    /// A small, dependency-free FTP server intended for receiving files on a local
+    /// A small, dependency-free FTP/FTPS server intended for receiving files on a local
     /// network. It supports passive mode, authentication, uploads/downloads, folder
-    /// navigation and basic file management. The server never leaves its configured
-    /// root folder and does not follow reparse points (symlinks or junctions) inside it.
+    /// navigation and basic file management. When started with a certificate it requires
+    /// explicit TLS (AUTH TLS, PROT P) for logins and data transfers. The server never
+    /// leaves its configured root folder and does not follow reparse points (symlinks or
+    /// junctions) inside it.
     /// </summary>
     public sealed class LightFtpServer : IDisposable
     {
@@ -37,6 +42,7 @@ namespace PowerFTP
         private string _username = "";
         private string _password = "";
         private int _port;
+        private X509Certificate2 _certificate;
 
         /// <summary>Raised after an upload has been moved into place. The argument is the full local path.</summary>
         public event Action<string> FileReceived;
@@ -68,11 +74,17 @@ namespace PowerFTP
 
         public void Start(string rootPath, string username, string password, int port)
         {
+            Start(rootPath, username, password, port, null);
+        }
+
+        public void Start(string rootPath, string username, string password, int port, X509Certificate2 certificate)
+        {
             if (string.IsNullOrEmpty(rootPath)) throw new ArgumentException("A receive folder is required.", "rootPath");
             if (!Directory.Exists(rootPath)) throw new DirectoryNotFoundException("The receive folder does not exist.");
             if (string.IsNullOrEmpty(username)) throw new ArgumentException("A username is required.", "username");
             if (string.IsNullOrEmpty(password)) throw new ArgumentException("A password is required.", "password");
             if (port < 1 || port > 65535) throw new ArgumentOutOfRangeException("port", "The port must be between 1 and 65535.");
+            if (certificate != null && !certificate.HasPrivateKey) throw new ArgumentException("The FTPS certificate must have a private key.", "certificate");
 
             string fullRoot = Path.GetFullPath(rootPath);
             string trimmedUser = username.Trim();
@@ -110,11 +122,12 @@ namespace PowerFTP
                 _username = trimmedUser;
                 _password = password;
                 _port = port;
+                _certificate = certificate;
                 _listener = listener;
                 _running = true;
             }
 
-            Thread accept = new Thread(delegate() { AcceptLoop(listener, fullRoot, trimmedUser, password); });
+            Thread accept = new Thread(delegate() { AcceptLoop(listener, fullRoot, trimmedUser, password, certificate); });
             accept.IsBackground = true;
             accept.Name = "PowerFTP FTP accept";
             accept.Start();
@@ -149,7 +162,7 @@ namespace PowerFTP
             Stop();
         }
 
-        private void AcceptLoop(TcpListener listener, string rootPath, string username, string password)
+        private void AcceptLoop(TcpListener listener, string rootPath, string username, string password, X509Certificate2 certificate)
         {
             while (_running)
             {
@@ -195,7 +208,7 @@ namespace PowerFTP
                     {
                         try
                         {
-                            session = new FtpSession(this, client, rootPath, username, password);
+                            session = new FtpSession(this, client, rootPath, username, password, certificate);
                             _sessions.Add(session);
                         }
                         catch
@@ -266,9 +279,11 @@ namespace PowerFTP
             private readonly string _rootWithSeparator;
             private readonly string _username;
             private readonly string _password;
+            private readonly X509Certificate2 _certificate;
             private readonly object _dataSync = new object();
 
             private NetworkStream _controlStream;
+            private SslStream _controlSsl;
             private StreamReader _reader;
             private StreamWriter _writer;
             private TcpListener _passiveListener;
@@ -279,9 +294,11 @@ namespace PowerFTP
             private string _currentDirectory = "/";
             private string _renameFromVirtual;
             private int _failedLogins;
+            private bool _tlsActive;
+            private bool _protPrivate;
             private volatile bool _closed;
 
-            public FtpSession(LightFtpServer owner, TcpClient client, string rootPath, string username, string password)
+            public FtpSession(LightFtpServer owner, TcpClient client, string rootPath, string username, string password, X509Certificate2 certificate)
             {
                 _owner = owner;
                 _control = client;
@@ -290,6 +307,7 @@ namespace PowerFTP
                     ? _rootPath : _rootPath + Path.DirectorySeparatorChar;
                 _username = username;
                 _password = password;
+                _certificate = certificate;
                 _control.NoDelay = true;
                 _control.ReceiveTimeout = 600000;
                 _control.SendTimeout = 30000;
@@ -337,6 +355,9 @@ namespace PowerFTP
                 if (_closed) return;
                 _closed = true;
                 CloseDataChannels();
+                try { if (_reader != null) _reader.Dispose(); } catch { }
+                try { if (_writer != null) _writer.Dispose(); } catch { }
+                try { if (_controlSsl != null) _controlSsl.Dispose(); } catch { }
                 try { if (_control != null) _control.Close(); } catch { }
             }
 
@@ -380,6 +401,11 @@ namespace PowerFTP
 
             private bool Dispatch(string command, string rawArg, string arg)
             {
+                if ((command == "USER" || command == "PASS") && _certificate != null && !_tlsActive)
+                {
+                    Send("534 Policy requires TLS. Send AUTH TLS first.");
+                    return true;
+                }
                 if (command == "USER")
                 {
                     _authenticated = false;
@@ -435,6 +461,12 @@ namespace PowerFTP
                 if (command == "FEAT")
                 {
                     _writer.WriteLine("211-Features:");
+                    if (_certificate != null)
+                    {
+                        _writer.WriteLine(" AUTH TLS");
+                        _writer.WriteLine(" PBSZ");
+                        _writer.WriteLine(" PROT");
+                    }
                     _writer.WriteLine(" UTF8");
                     _writer.WriteLine(" SIZE");
                     _writer.WriteLine(" MDTM");
@@ -451,7 +483,52 @@ namespace PowerFTP
                 }
                 if (command == "AUTH" || command == "PBSZ" || command == "PROT")
                 {
-                    Send("502 TLS is not supported by PowerFTP Serve.");
+                    if (command == "AUTH")
+                    {
+                        if (_certificate == null)
+                        {
+                            Send("502 TLS is not supported by PowerFTP Serve.");
+                            return true;
+                        }
+                        if (_tlsActive)
+                        {
+                            Send("503 TLS is already active.");
+                            return true;
+                        }
+                        string authType = arg.ToUpperInvariant();
+                        if (authType != "TLS" && authType != "SSL")
+                        {
+                            Send("504 Unsupported AUTH type. Use AUTH TLS.");
+                            return true;
+                        }
+                        Send("234 AUTH TLS successful. Proceeding with TLS handshake.");
+                        return UpgradeControlToTls();
+                    }
+                    if (!_tlsActive)
+                    {
+                        Send("503 " + command + " requires AUTH TLS.");
+                        return true;
+                    }
+                    if (command == "PBSZ")
+                    {
+                        Send("200 PBSZ=0");
+                        return true;
+                    }
+                    string protection = arg.ToUpperInvariant();
+                    if (protection == "P")
+                    {
+                        _protPrivate = true;
+                        Send("200 Protection level set to Private.");
+                    }
+                    else if (protection == "C")
+                    {
+                        _protPrivate = false;
+                        Send("200 Protection level set to Clear.");
+                    }
+                    else
+                    {
+                        Send("504 Protection level not supported.");
+                    }
                     return true;
                 }
                 if (command == "CLNT")
@@ -461,7 +538,7 @@ namespace PowerFTP
                 }
                 if (command == "HELP")
                 {
-                    Send("214 Commands: USER PASS QUIT NOOP SYST FEAT OPTS PWD CWD CDUP TYPE MODE STRU PASV EPSV LIST NLST RETR STOR SIZE MDTM DELE MKD RMD RNFR RNTO ABOR.");
+                    Send("214 Commands: AUTH PBSZ PROT USER PASS QUIT NOOP SYST FEAT OPTS PWD CWD CDUP TYPE MODE STRU PASV EPSV LIST NLST RETR STOR SIZE MDTM DELE MKD RMD RNFR RNTO ABOR.");
                     return true;
                 }
                 if (command == "STAT")
@@ -583,14 +660,17 @@ namespace PowerFTP
                 }
                 if (command == "LIST" || command == "NLST")
                 {
+                    if (!RequirePrivateData()) return true;
                     return HandleListing(command == "NLST", arg);
                 }
                 if (command == "STOR")
                 {
+                    if (!RequirePrivateData()) return true;
                     return HandleStor(arg);
                 }
                 if (command == "RETR")
                 {
+                    if (!RequirePrivateData()) return true;
                     return HandleRetr(arg);
                 }
                 if (command == "SIZE")
@@ -818,7 +898,7 @@ namespace PowerFTP
                 try
                 {
                     byte[] bytes = new UTF8Encoding(false).GetBytes(listing);
-                    using (NetworkStream stream = data.GetStream())
+                    using (Stream stream = OpenDataStream(data))
                     {
                         stream.Write(bytes, 0, bytes.Length);
                         stream.Flush();
@@ -882,7 +962,7 @@ namespace PowerFTP
                 bool completed = false;
                 try
                 {
-                    using (NetworkStream stream = data.GetStream())
+                    using (Stream stream = OpenDataStream(data))
                     {
                         byte[] buffer = new byte[BufferSize];
                         int read;
@@ -990,7 +1070,7 @@ namespace PowerFTP
                 }
                 try
                 {
-                    using (NetworkStream stream = data.GetStream())
+                    using (Stream stream = OpenDataStream(data))
                     {
                         byte[] buffer = new byte[BufferSize];
                         int read;
@@ -1457,6 +1537,62 @@ namespace PowerFTP
             private static void TryDeleteFile(string path)
             {
                 try { if (File.Exists(path)) File.Delete(path); } catch { }
+            }
+
+            private bool RequirePrivateData()
+            {
+                if (_certificate != null && !_protPrivate)
+                {
+                    Send("536 Data protection required. Send PROT P first.");
+                    return false;
+                }
+                return true;
+            }
+
+            private Stream OpenDataStream(TcpClient data)
+            {
+                Stream stream = data.GetStream();
+                if (_certificate == null) return stream;
+                // PROT P is enforced before data commands; authenticate the data channel
+                // with the same self-signed certificate as the control channel.
+                SslStream ssl = new SslStream(stream, false);
+                ssl.AuthenticateAsServer(_certificate, false, SslProtocols.Tls12, false);
+                return ssl;
+            }
+
+            private bool UpgradeControlToTls()
+            {
+                // AUTH TLS exchanges its reply in plaintext, then the channel is wrapped
+                // before any further commands (including credentials) are read.
+                SslStream ssl = null;
+                try
+                {
+                    try { if (_reader != null) _reader.Dispose(); } catch { }
+                    try { if (_writer != null) _writer.Dispose(); } catch { }
+                    _reader = null;
+                    _writer = null;
+                    _control.ReceiveTimeout = 30000;
+                    ssl = new SslStream(_controlStream, false);
+                    ssl.AuthenticateAsServer(_certificate, false, SslProtocols.Tls12, false);
+                    _controlSsl = ssl;
+                    _control.ReceiveTimeout = 600000;
+                    _reader = new StreamReader(ssl, new UTF8Encoding(false), false, 4096, true);
+                    _writer = new StreamWriter(ssl, new UTF8Encoding(false), 4096, true);
+                    _writer.NewLine = "\r\n";
+                    _writer.AutoFlush = true;
+                    _tlsActive = true;
+                    return true;
+                }
+                catch
+                {
+                    if (ssl != null)
+                    {
+                        try { ssl.Dispose(); } catch { }
+                    }
+                    _tlsActive = false;
+                    Close();
+                    return false;
+                }
             }
 
             private void Send(string line)

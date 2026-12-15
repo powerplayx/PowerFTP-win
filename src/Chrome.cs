@@ -543,7 +543,7 @@ namespace PowerFTP
         {
             _serveButton.Text = active ? "Serving" : "Serve";
             _serveButton.Style = active ? ButtonStyle.Primary : ButtonStyle.Secondary;
-            _serveButton.AccessibleName = active ? "FTP server active; open the server window" : "Open the file server";
+            _serveButton.AccessibleName = active ? "File server active; open the server window" : "Open the file server";
             _serveButton.Invalidate();
         }
 

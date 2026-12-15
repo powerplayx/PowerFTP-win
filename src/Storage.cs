@@ -141,6 +141,9 @@ namespace PowerFTP
                 settings.ServeUsername = stored.ServeUsername ?? "";
                 settings.ServePassword = Unprotect(stored.ServePasswordProtected);
                 settings.ServePort = stored.ServePort > 0 && stored.ServePort <= 65535 ? stored.ServePort : defaults.ServePort;
+                // Older settings files predate FTPS support. Default Serve to encrypted
+                // explicit TLS unless the user explicitly chose plain FTP.
+                settings.ServeUseTls = stored.ServeUseTls ?? true;
                 return settings;
             }
             catch (Exception ex)
@@ -166,6 +169,7 @@ namespace PowerFTP
             stored.ServeUsername = settings.ServeUsername ?? "";
             stored.ServePasswordProtected = Protect(settings.ServePassword);
             stored.ServePort = settings.ServePort;
+            stored.ServeUseTls = settings.ServeUseTls;
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             WriteFileAtomic(SettingsFilePath, serializer.Serialize(stored));
         }
@@ -447,6 +451,7 @@ namespace PowerFTP
             public string ServeUsername;
             public string ServePasswordProtected;
             public int ServePort;
+            public bool? ServeUseTls;
         }
     }
 }

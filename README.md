@@ -2,7 +2,7 @@
 
 A touch-friendly, dual-pane FTP / FTPS client for Windows, built as a native .NET Framework WinForms application.
 
-PowerFTP keeps a local folder and a remote server folder in two panes. On wide landscape windows they sit left and right; on portrait or narrow windows they stack top and bottom. Saved site profiles, a transfer queue, touch-sized controls, a dark/light theme, and a small built-in FTP server make it comfortable on desktops, touchscreen laptops, and portrait tablets.
+PowerFTP keeps a local folder and a remote server folder in two panes. On wide landscape windows they sit left and right; on portrait or narrow windows they stack top and bottom. Saved site profiles, a transfer queue, touch-sized controls, a dark/light theme, and a small built-in FTP/FTPS server make it comfortable on desktops, touchscreen laptops, and portrait tablets.
 
 ![PowerFTP dark theme](docs/screenshots/main-dark.png)
 
@@ -15,7 +15,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Dual panes** — local and remote file lists, side by side in landscape and stacked top/bottom in portrait, with path boxes, Up, Refresh, and quick navigation.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
-- **Serve mode** — built-in lightweight FTP server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder, enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
+- **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
@@ -64,7 +64,7 @@ You can also run `dist\PowerFTP.exe` directly without installing.
 7. You can also drag files or folders from Windows Explorer: drop them on the remote pane to upload them, or on the local pane to copy them into the current local folder.
 8. Tap **Remote** in the header to hide the remote pane and use the local pane as a single-pane file explorer.
 9. Long-press (or right-click) a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**, or use **Ctrl+A**, **Ctrl+U**, and **Ctrl+T**.
-10. Tap **Serve** in the center transfer rail (between **Upload** and **Download**) to run a lightweight FTP server and receive files from another PC.
+10. Tap **Serve** in the center transfer rail (between **Upload** and **Download**) to run a lightweight FTP/FTPS server and receive files from another PC.
 
 ## Window layout
 
@@ -88,24 +88,27 @@ Use the **Remote** button in the header to hide the remote pane and transfer rai
 
 ![PowerFTP Explorer mode](docs/screenshots/explorer-mode.png)
 
-## Serve mode (built-in FTP server)
+## Serve mode (built-in FTP/FTPS server)
 
 Use **Serve** in the center transfer rail (between **Upload** and **Download**) to receive files from another computer on the same network. The Serve window is non-modal, so the rest of PowerFTP remains usable while the server runs.
 
 1. Choose the **Receive into** folder, or use the local folder that was open when you opened Serve.
-2. Enter a **Username**, **Password**, and **Port** (the default is 2121).
-3. Choose **Start server**. The center button changes to **Serving**, and the status card shows the FTP address to use from the other PC, for example `ftp://192.168.1.20:2121`.
-4. On the other PC, create an FTP connection to that address using the same username and password, with passive mode enabled. In PowerFTP, add a site with that host, port, username, and password.
+2. Enter a **Username**, **Password**, and **Port** (the default is 2121). Choose **Protocol**: **FTPS (TLS)** is selected by default for encrypted transfers; choose **FTP** only for older clients that cannot use TLS.
+3. Choose **Start server**. The center button changes to **Serving**, and the status card shows whether the server is running FTPS or FTP and the address to use from the other PC, for example `ftp://192.168.1.20:2121`.
+4. On the other PC, connect with the same host, port, username, and password, with passive mode enabled. For **FTPS (TLS)**, select FTPS as the protocol; if the other PC runs PowerFTP, enable **Trust invalid TLS certificate** for that site. For plain **FTP**, select FTP instead.
 5. Upload files. They are written into the receive folder, and the Serve window shows the latest received file. The local pane reloads when the server stops.
 
 ![PowerFTP Serve window](docs/screenshots/serve-mode.png)
 
-- The server uses **plain FTP** with password authentication and no TLS. Use it only on a trusted local network; do not expose the port to the internet with router port forwarding.
+- **FTPS is the default** and uses explicit TLS (`AUTH TLS`). When FTPS is selected, the server refuses plaintext logins and requires an encrypted (`PROT P`) data channel. Choose **FTP** explicitly if you need an unencrypted connection.
+- The FTPS listener uses a **self-signed certificate** generated on this PC and stored encrypted with Windows DPAPI for the current user. In PowerFTP, the other PC must enable **Trust invalid TLS certificate** for that site; other FTPS clients will show a certificate warning.
+- The certificate is created with the normal Windows user certificate key store. If a locked-down PC blocks certificate creation, switch **Protocol** to **FTP**.
+- Plain FTP is not encrypted. Use it only on a trusted local network; do not expose either protocol to the internet with router port forwarding.
 - **Passive mode is required** and the server listens on IPv4. If the other PC uses active mode, turn passive mode on.
 - The Serve button lives in the center transfer rail. If the remote pane is hidden in Explorer mode, show it with **Remote** before opening Serve.
 - The server supports uploading, downloading, listing, folders, rename, and delete within the receive folder. Symbolic links and junctions inside that folder are not followed.
 - Windows Firewall may ask for permission the first time. Allow PowerFTP on private networks. If another PC cannot connect, check that both PCs are on the same LAN, that the displayed address is reachable, and that the port is not blocked.
-- The connection settings are remembered, and the Serve password is encrypted with Windows DPAPI. The server does not start automatically when PowerFTP launches.
+- The connection settings, including the selected protocol, are remembered. The Serve password is encrypted with Windows DPAPI. The server does not start automatically when PowerFTP launches.
 - Closing the Serve window while the server is running asks before stopping it. Exiting PowerFTP stops the server, and connected clients are disconnected when the server stops.
 
 ## Using the file panes
@@ -187,10 +190,11 @@ When passwords are included, each site also has a `"password"` field.
 
 ## FTP and FTPS notes
 
-- Supported protocols: **FTP** and **FTPS (explicit TLS, AUTH TLS)**. Implicit FTPS and SFTP are not supported.
+- Supported protocols: **FTP** and **FTPS (explicit TLS, AUTH TLS)** for site connections and the built-in Serve listener. Implicit FTPS and SFTP are not supported.
 - Directory listings support the common Unix `ls -l` and DOS/IIS listing formats.
 - **Passive mode** is enabled by default and can be turned off per site.
 - **Trust invalid TLS certificate** is opt-in per site for self-signed or private-CA FTPS servers.
+- For Serve FTPS, enable **Trust invalid TLS certificate** on the site that connects to the built-in server's self-signed certificate.
 - File and folder transfers overwrite existing targets after a confirmation prompt. Resume and directory synchronization are not implemented.
 - Folders are uploaded and downloaded recursively; reparse-point folders are not followed during upload.
 
@@ -200,7 +204,7 @@ When passwords are included, each site also has a `"password"` field.
 - In a file list, use **Up/Down/PageUp/PageDown/Home/End** to highlight items, **Space** to toggle a check, **Enter** to open or transfer, and **Ctrl+A** to check all. **Ctrl+U** clears checks and the highlighted row; **Ctrl+T** opens the folder tree.
 - Long-press or right-click a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**.
 - In a folder tree, **Up/Down** moves the selection, **Right** expands or opens a folder, **Left** collapses or goes to the parent, and **Enter** selects the highlighted folder.
-- In the Serve window, **Tab** moves between the folder, credentials, port, and buttons; **Enter** in a field starts the server while it is stopped; **Esc** closes the window, asking first if the server is running.
+- In the Serve window, **Tab** moves between the folder, credentials, port, protocol, and buttons; **Left/Right** changes the protocol when it has focus; **Enter** in a field starts the server while it is stopped; **Esc** closes the window, asking first if the server is running.
 - In popup menus, use **Up/Down** and **Enter**; **Esc** closes menus and dialogs.
 - The custom vertical scrollbars have large arrow buttons and can be dragged with a finger.
 
@@ -274,6 +278,7 @@ PowerFTP starts at **0.6.0**. Every successful compile advances the last number,
 ## Known limits
 
 - Implicit FTPS, SFTP, resume, and folder synchronization are not implemented.
+- Serve mode supports explicit FTPS with an automatically generated self-signed certificate only; custom server certificates and implicit FTPS are not supported.
 - The MSI installs for the current user only; there is no all-users installation mode.
 - The MSI is not code-signed, so Windows SmartScreen may show a warning when it is opened.
 - Sites are stored per Windows user and are not synchronized between machines; use Export/Import to move them.
