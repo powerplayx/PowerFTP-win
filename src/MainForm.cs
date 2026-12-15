@@ -45,7 +45,6 @@ namespace PowerFTP
         private readonly FilePane _remotePane;
         private readonly TransferRail _rail;
         private readonly StatusBarControl _statusBar;
-        private readonly TransferProgressPanel _transferProgress;
         private readonly System.Windows.Forms.Timer _timer;
 
         public MainForm()
@@ -79,12 +78,9 @@ namespace PowerFTP
             _rail = new TransferRail();
             _statusBar = new StatusBarControl();
             _statusBar.BackColor = ThemeManager.Current.Window;
-            _transferProgress = new TransferProgressPanel();
-            _transferProgress.Visible = false;
 
             Controls.Add(_content);
             Controls.Add(_header);
-            Controls.Add(_transferProgress);
             Controls.Add(_statusBar);
             _content.Controls.Add(_localPane);
             _content.Controls.Add(_remotePane);
@@ -411,7 +407,7 @@ namespace PowerFTP
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            if (_header == null || _statusBar == null || _transferProgress == null || _content == null || _localPane == null || _remotePane == null || _rail == null) return;
+            if (_header == null || _statusBar == null || _content == null || _localPane == null || _remotePane == null || _rail == null) return;
             if (_layingOut) return;
             _layingOut = true;
             try
@@ -428,13 +424,9 @@ namespace PowerFTP
         {
             int headerHeight = _header.PreferredHeight(ClientSize.Width);
             int statusHeight = Ui.S(64);
-            int progressHeight = _transferProgress.Visible ? Ui.S(72) : 0;
-            int statusTop = Math.Max(headerHeight, ClientSize.Height - statusHeight);
-            int progressTop = Math.Max(headerHeight, statusTop - progressHeight);
             _header.SetBounds(0, 0, ClientSize.Width, headerHeight);
-            _statusBar.SetBounds(0, statusTop, ClientSize.Width, statusHeight);
-            _transferProgress.SetBounds(0, progressTop, ClientSize.Width, Math.Max(0, statusTop - progressTop));
-            _content.SetBounds(0, headerHeight, ClientSize.Width, Math.Max(0, progressTop - headerHeight));
+            _statusBar.SetBounds(0, Math.Max(headerHeight, ClientSize.Height - statusHeight), ClientSize.Width, statusHeight);
+            _content.SetBounds(0, headerHeight, ClientSize.Width, Math.Max(0, ClientSize.Height - headerHeight - statusHeight));
 
             // Portrait and narrow windows stack the panes with the remote server above
             // the local folder; wide landscape windows keep the left/center/right layout.
@@ -1860,7 +1852,6 @@ namespace PowerFTP
                 if (running == null && job.Status == TransferStatus.Running) running = job;
             }
             _statusBar.SetQueueState(active, running != null);
-            bool showTransferProgress = false;
             if (running != null)
             {
                 bool marquee = running.IsDirectory || running.TotalBytes <= 0;
@@ -1874,31 +1865,13 @@ namespace PowerFTP
                 else
                 {
                     int percent = (int)Math.Min(100L, running.BytesDone * 100L / Math.Max(1L, running.TotalBytes));
-                    status += "  " + Ui.Dot + "  " + percent.ToString() + "%";
+                    status = percent.ToString() + "%  " + Ui.Dot + "  " + status;
                 }
                 SetStatus(status, StatusTone.Busy);
-                showTransferProgress = _transferProgress.Visible
-                    || (DateTime.UtcNow - running.StartedAtUtc).TotalMilliseconds >= 350.0;
             }
             else
             {
                 _statusBar.SetProgress(0, false);
-            }
-
-            if (showTransferProgress)
-            {
-                if (!_transferProgress.Visible)
-                {
-                    _transferProgress.Visible = true;
-                    LayoutChildren();
-                }
-                _transferProgress.SetTransfer(running);
-            }
-            else if (_transferProgress.Visible)
-            {
-                _transferProgress.Visible = false;
-                _transferProgress.SetTransfer(null);
-                LayoutChildren();
             }
 
             int serial = _queue.CompletionSerial;

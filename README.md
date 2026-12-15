@@ -23,7 +23,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
 - **Connection tester** — test a profile from the editor before saving it.
 - **Dark and light themes** — switch instantly from the header; the choice is remembered.
-- **Transfers** — upload/download files, folders, and nested folder trees; overwrite confirmation; live progress with a wide percentage strip for long-running transfers; queue dialog; cancel the current transfer.
+- **Transfers** — upload/download files, folders, and nested folder trees; overwrite confirmation; live progress with the percentage shown before the file name; queue dialog; cancel the current transfer.
 - **Explorer drag-and-drop** — drop files or folders from Windows Explorer onto the remote pane to upload them, or onto the local pane to copy them into the current local folder. Drop targets highlight, folders recurse, and existing items are confirmed before overwriting.
 - **File management** — New folder, Rename, and recursive Delete for both local and remote panes.
 - **Export and import sites** — portable JSON export via the header or the site manager; passwords are omitted unless explicitly included.
@@ -32,7 +32,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **HiDPI and keyboard support** — the layout scales with the system DPI; Tab, arrow keys, Space, and Enter work throughout.
 - **MSI installer** — branded setup wizard, per-user install without admin rights, Start Menu and Desktop shortcuts, upgrade handling, and clean uninstall.
 
-More screenshots: [portrait layout](docs/screenshots/portrait-dark.png), [Explorer mode](docs/screenshots/explorer-mode.png), [Serve mode](docs/screenshots/serve-mode.png), [transfer progress](docs/screenshots/transfer-progress.png), [folder tree](docs/screenshots/folder-tree.png), [site manager](docs/screenshots/sites-manager.png), [site editor](docs/screenshots/site-editor.png), [queue](docs/screenshots/queue.png), [export options](docs/screenshots/export-options.png).
+More screenshots: [portrait layout](docs/screenshots/portrait-dark.png), [Explorer mode](docs/screenshots/explorer-mode.png), [Serve mode](docs/screenshots/serve-mode.png), [folder tree](docs/screenshots/folder-tree.png), [site manager](docs/screenshots/sites-manager.png), [site editor](docs/screenshots/site-editor.png), [queue](docs/screenshots/queue.png), [export options](docs/screenshots/export-options.png).
 
 ## Requirements
 
@@ -130,9 +130,7 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 
 Use **Upload** or **Download** in the center rail, double-click a file, or drop files onto the remote pane. Transfers run one at a time in a background queue, so you can keep browsing while they work. The **Queue** window shows running, queued, completed, and failed items with their paths and errors, and the cancel button stops the current transfer.
 
-For a long-running file transfer, a progress strip appears above the status bar with the current file name, a wide progress bar, and a large percentage. The smaller status-bar progress display and the Queue window remain available as well. The strip hides automatically when the queue becomes idle. Folder transfers show a moving activity bar and the current file name because their total size is not known in advance.
-
-![Transfer progress](docs/screenshots/transfer-progress.png)
+During a file transfer, the status bar shows the percentage before the transfer name, for example `67% · Uploading large-file.bin`, next to the progress bar. Because the percentage comes first, it stays visible even when a long file name is shortened. Folder transfers show a moving progress bar and the current file name because their total size is not known in advance.
 
 ## Selection menu, hotkeys, and folder tree
 
