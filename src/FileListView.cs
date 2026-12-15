@@ -22,6 +22,7 @@ namespace PowerFTP
         private FileEntry _selected;
         private string _sortColumn = "Name";
         private bool _sortAscending = true;
+        private bool _remoteColumns;
         private int _topRow;
         private int _hoverRow = -1;
         private bool _busy;
@@ -154,14 +155,36 @@ namespace PowerFTP
 
         private int NameX { get { return CheckX + CheckBoxSize + Ui.S(12); } }
         private int NameTextX { get { return NameX + Ui.S(22) + Ui.S(10); } }
-        private int DateColumnWidth { get { return Ui.S(100); } }
-        private int SizeColumnWidth { get { return Ui.S(70); } }
+        private int DateColumnWidth { get { return Ui.S(88); } }
+        private int SizeColumnWidth { get { return Ui.S(68); } }
         private int ExtensionColumnWidth { get { return Ui.S(92); } }
+        private int PermissionColumnWidth { get { return Ui.S(78); } }
+        private int OwnerColumnWidth { get { return Ui.S(64); } }
+        private int MinimumRemoteNameWidth { get { return Ui.S(64); } }
+        private bool ShowExtensionColumn
+        {
+            get
+            {
+                if (!_remoteColumns) return true;
+                int needed = DateColumnWidth + SizeColumnWidth + PermissionColumnWidth + OwnerColumnWidth + ExtensionColumnWidth
+                    + Ui.S(8) + NameTextX + MinimumRemoteNameWidth;
+                return RowRight >= needed;
+            }
+        }
         private int DateX { get { return RowRight - DateColumnWidth; } }
         private int SizeX { get { return DateX - SizeColumnWidth; } }
-        private int ExtensionX { get { return SizeX - ExtensionColumnWidth; } }
-        private int NameRight { get { return ExtensionX - Ui.S(8); } }
-        private int SizeRight { get { return DateX - Ui.S(10); } }
+        private int OwnerX { get { return SizeX - OwnerColumnWidth; } }
+        private int PermissionX { get { return OwnerX - PermissionColumnWidth; } }
+        private int ExtensionX { get { return (_remoteColumns ? PermissionX : SizeX) - ExtensionColumnWidth; } }
+        private int NameRight
+        {
+            get
+            {
+                int end = _remoteColumns ? (ShowExtensionColumn ? ExtensionX : PermissionX) : ExtensionX;
+                return end - Ui.S(8);
+            }
+        }
+        private int SizeRight { get { return DateX - Ui.S(8); } }
 
         // ---------- public API ----------
         public int ItemCount { get { return _items.Count; } }
@@ -198,8 +221,14 @@ namespace PowerFTP
             if (_checkedItems.Count > 0) _checkedItems.RemoveWhere(delegate(FileEntry entry) { return !present.Contains(entry); });
             _hoverRow = -1;
             _topRow = 0;
+            EnsureSortColumnVisible();
             RebuildView();
             SyncScrollBar();
+            if (EnsureSortColumnVisible())
+            {
+                RebuildView();
+                SyncScrollBar();
+            }
             Invalidate();
             RaiseSelectionChanged();
             RaiseCheckedChanged();
@@ -209,7 +238,18 @@ namespace PowerFTP
         {
             _sortColumn = column ?? "Name";
             _sortAscending = ascending;
+            EnsureSortColumnVisible();
             RebuildView();
+            SyncScrollBar();
+            Invalidate();
+        }
+
+        public void SetRemoteColumns(bool remote)
+        {
+            if (_remoteColumns == remote) return;
+            _remoteColumns = remote;
+            bool changed = EnsureSortColumnVisible();
+            if (changed) RebuildView();
             SyncScrollBar();
             Invalidate();
         }
@@ -323,6 +363,14 @@ namespace PowerFTP
             {
                 result = LogicalCompare(a.FileExtension, b.FileExtension);
             }
+            else if (column == "Permission")
+            {
+                result = LogicalCompare(a.Permission, b.Permission);
+            }
+            else if (column == "Owner")
+            {
+                result = LogicalCompare(a.Owner, b.Owner);
+            }
             else
             {
                 result = LogicalCompare(a.Name, b.Name);
@@ -335,6 +383,8 @@ namespace PowerFTP
                 if (column == "Size" && a.Size == b.Size) return LogicalCompare(a.Name, b.Name);
                 if (column == "Modified" && a.Modified == b.Modified) return LogicalCompare(a.Name, b.Name);
                 if (column == "Extension" && LogicalCompare(a.FileExtension, b.FileExtension) == 0) return LogicalCompare(a.Name, b.Name);
+                if (column == "Permission" && LogicalCompare(a.Permission, b.Permission) == 0) return LogicalCompare(a.Name, b.Name);
+                if (column == "Owner" && LogicalCompare(a.Owner, b.Owner) == 0) return LogicalCompare(a.Name, b.Name);
             }
             return result;
         }
@@ -363,12 +413,27 @@ namespace PowerFTP
             else
             {
                 _sortColumn = column;
-                _sortAscending = column == "Name" || column == "Extension";
+                _sortAscending = column == "Name" || column == "Extension" || column == "Permission" || column == "Owner";
             }
             RebuildView();
             _topRow = Math.Min(_topRow, MaxTopRow);
             SyncScrollBar();
             Invalidate();
+        }
+
+        private bool IsSortColumnAvailable(string column)
+        {
+            if (column == "Permission" || column == "Owner") return _remoteColumns;
+            if (column == "Extension") return !_remoteColumns || ShowExtensionColumn;
+            return true;
+        }
+
+        private bool EnsureSortColumnVisible()
+        {
+            if (IsSortColumnAvailable(_sortColumn ?? "Name")) return false;
+            _sortColumn = "Name";
+            _sortAscending = true;
+            return true;
         }
 
         // ---------- scrolling ----------
@@ -425,6 +490,11 @@ namespace PowerFTP
         {
             base.OnResize(e);
             SyncScrollBar();
+            if (EnsureSortColumnVisible())
+            {
+                RebuildView();
+                SyncScrollBar();
+            }
             Invalidate();
         }
 
@@ -528,9 +598,24 @@ namespace PowerFTP
             Ui.DrawText(g, "Name", Ui.SmallStrong, nameColor, new RectangleF(nameX, header.Y, Math.Max(0, NameRight - nameX), header.Height), StringAlignment.Near, StringAlignment.Center, true);
             if (_sortColumn == "Name") DrawSortArrow(g, p, nameX + Ui.MeasureTextWidth("Name", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
 
-            Color extensionColor = _sortColumn == "Extension" ? active : muted;
-            Ui.DrawText(g, "File Extension", Ui.SmallStrong, extensionColor, new RectangleF(ExtensionX, header.Y, Math.Max(0, SizeX - ExtensionX - Ui.S(6)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
-            if (_sortColumn == "Extension") DrawSortArrow(g, p, ExtensionX + Ui.MeasureTextWidth("File Extension", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+            if (ShowExtensionColumn)
+            {
+                Color extensionColor = _sortColumn == "Extension" ? active : muted;
+                int extensionRight = _remoteColumns ? PermissionX : SizeX;
+                Ui.DrawText(g, "File Extension", Ui.SmallStrong, extensionColor, new RectangleF(ExtensionX, header.Y, Math.Max(0, extensionRight - ExtensionX - Ui.S(6)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+                if (_sortColumn == "Extension") DrawSortArrow(g, p, ExtensionX + Ui.MeasureTextWidth("File Extension", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+            }
+
+            if (_remoteColumns)
+            {
+                Color permissionColor = _sortColumn == "Permission" ? active : muted;
+                Ui.DrawText(g, "Permission", Ui.SmallStrong, permissionColor, new RectangleF(PermissionX, header.Y, Math.Max(0, OwnerX - PermissionX - Ui.S(6)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+                if (_sortColumn == "Permission") DrawSortArrow(g, p, PermissionX + Ui.MeasureTextWidth("Permission", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+
+                Color ownerColor = _sortColumn == "Owner" ? active : muted;
+                Ui.DrawText(g, "Owner", Ui.SmallStrong, ownerColor, new RectangleF(OwnerX, header.Y, Math.Max(0, SizeX - OwnerX - Ui.S(6)), header.Height), StringAlignment.Near, StringAlignment.Center, true);
+                if (_sortColumn == "Owner") DrawSortArrow(g, p, OwnerX + Ui.MeasureTextWidth("Owner", Ui.SmallStrong) + Ui.S(5), header.Y + header.Height / 2f, _sortAscending);
+            }
 
             Color sizeColor = _sortColumn == "Size" ? active : muted;
             float sizeLabelRight = SizeRight - (_sortColumn == "Size" ? Ui.S(12) : 0f);
@@ -603,10 +688,21 @@ namespace PowerFTP
                 Color nameColor = selected ? p.Text : p.Text;
                 Ui.DrawText(g, entry.Name, entry.IsDirectory ? Ui.BodyStrong : Ui.Body, nameColor, nameRect, StringAlignment.Near, StringAlignment.Center, true);
 
+                if (ShowExtensionColumn)
+                {
+                    int extensionRight = _remoteColumns ? PermissionX : SizeX;
+                    string extensionText = string.IsNullOrEmpty(entry.FileExtension) ? Ui.Dash : entry.FileExtension;
+                    Ui.DrawText(g, extensionText, Ui.Small, p.TextSecondary, new RectangleF(ExtensionX, y, Math.Max(0, extensionRight - ExtensionX - Ui.S(10)), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
+                }
+                if (_remoteColumns)
+                {
+                    string permissionText = string.IsNullOrEmpty(entry.Permission) ? Ui.Dash : entry.Permission;
+                    Ui.DrawText(g, permissionText, Ui.Small, p.TextSecondary, new RectangleF(PermissionX, y, Math.Max(0, OwnerX - PermissionX - Ui.S(8)), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
+                    string ownerText = string.IsNullOrEmpty(entry.Owner) ? Ui.Dash : entry.Owner;
+                    Ui.DrawText(g, ownerText, Ui.Small, p.TextSecondary, new RectangleF(OwnerX, y, Math.Max(0, SizeX - OwnerX - Ui.S(6)), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
+                }
                 string sizeText = entry.IsDirectory ? Ui.Dash : Ui.FormatSize(entry.Size);
                 Ui.DrawText(g, sizeText, Ui.Small, p.TextSecondary, new RectangleF(SizeX, y, Math.Max(0, SizeRight - SizeX), rowHeight), StringAlignment.Far, StringAlignment.Center, true);
-                string extensionText = string.IsNullOrEmpty(entry.FileExtension) ? Ui.Dash : entry.FileExtension;
-                Ui.DrawText(g, extensionText, Ui.Small, p.TextSecondary, new RectangleF(ExtensionX, y, Math.Max(0, SizeX - ExtensionX - Ui.S(10)), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
                 Ui.DrawText(g, Ui.FormatDate(entry.Modified), Ui.Small, p.TextSecondary, new RectangleF(DateX, y, Math.Max(0, RowRight - DateX), rowHeight), StringAlignment.Near, StringAlignment.Center, true);
 
                 if (i < _view.Count - 1 && y + rowHeight < body.Bottom)
@@ -713,17 +809,26 @@ namespace PowerFTP
                 && location.Y >= rect.Y - Ui.S(8) && location.Y <= rect.Bottom + Ui.S(8);
         }
 
-        private int HeaderColumnAt(Point location)
+        private string HeaderColumnAt(Point location)
         {
             Rectangle header = HeaderRect;
-            if (!header.Contains(location)) return -1;
-            if (InSelectAllBox(location)) return 0;
+            if (!header.Contains(location)) return null;
+            if (InSelectAllBox(location)) return "All";
             int x = location.X;
-            if (x >= NameX - Ui.S(2) && x < ExtensionX - Ui.S(6)) return 1;
-            if (x >= ExtensionX - Ui.S(6) && x < SizeX - Ui.S(6)) return 2;
-            if (x >= SizeX - Ui.S(6) && x < DateX - Ui.S(6)) return 3;
-            if (x >= DateX - Ui.S(6)) return 4;
-            return -1;
+            if (x >= NameX - Ui.S(2) && x < NameRight + Ui.S(2)) return "Name";
+            if (ShowExtensionColumn)
+            {
+                int extensionRight = _remoteColumns ? PermissionX : SizeX;
+                if (x >= ExtensionX - Ui.S(6) && x < extensionRight - Ui.S(6)) return "Extension";
+            }
+            if (_remoteColumns)
+            {
+                if (x >= PermissionX - Ui.S(6) && x < OwnerX - Ui.S(6)) return "Permission";
+                if (x >= OwnerX - Ui.S(6) && x < SizeX - Ui.S(6)) return "Owner";
+            }
+            if (x >= SizeX - Ui.S(6) && x < DateX - Ui.S(6)) return "Size";
+            if (x >= DateX - Ui.S(6)) return "Modified";
+            return null;
         }
 
         private void MoveSelection(int direction)
@@ -892,13 +997,13 @@ namespace PowerFTP
                 CancelLongPress();
             }
             int row = RowAt(e.Location);
-            int headerColumn = HeaderColumnAt(e.Location);
+            string headerColumn = HeaderColumnAt(e.Location);
             if (row != _hoverRow)
             {
                 _hoverRow = row;
                 Invalidate();
             }
-            if (!_busy && (row >= 0 || headerColumn >= 0))
+            if (!_busy && (row >= 0 || headerColumn != null))
             {
                 Cursor = Cursors.Hand;
             }
@@ -925,13 +1030,10 @@ namespace PowerFTP
 
             if (HeaderRect.Contains(e.Location) && !BodyRect.Contains(e.Location))
             {
-                int column = HeaderColumnAt(e.Location);
+                string column = HeaderColumnAt(e.Location);
                 if (e.Clicks >= 2) return;
-                if (column == 0) { CheckAll(); }
-                else if (column == 1) ToggleSort("Name");
-                else if (column == 2) ToggleSort("Extension");
-                else if (column == 3) ToggleSort("Size");
-                else if (column == 4) ToggleSort("Modified");
+                if (column == "All") CheckAll();
+                else if (column != null) ToggleSort(column);
                 return;
             }
 

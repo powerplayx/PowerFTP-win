@@ -64,6 +64,8 @@ namespace PowerFTP
         public bool IsDirectory = false;
         public long Size = 0;
         public DateTime Modified = DateTime.MinValue;
+        public string Permission = "";
+        public string Owner = "";
 
         public string FileExtension
         {

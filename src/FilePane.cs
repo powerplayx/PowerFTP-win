@@ -39,6 +39,7 @@ namespace PowerFTP
 
             _list = new FileListView();
             _list.BackColor = ThemeManager.Current.Surface;
+            _list.SetRemoteColumns(isRemote);
             _list.AccessibleName = isRemote ? "Remote file list" : "Local file list";
             _list.SelectionChanged += delegate { Invalidate(); };
             _list.CheckedChanged += delegate { Invalidate(); };

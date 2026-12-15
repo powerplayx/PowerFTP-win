@@ -12,11 +12,11 @@ namespace PowerFTP
     public static class ListingParser
     {
         private static readonly Regex UnixWithGroup = new Regex(
-            @"^(?<type>[-dlbcps])(?<perms>[rwxstST-]{9})[+.@]?\s+(?<links>\d+)\s+(?<owner>\S+)\s+(?<group>\S+)\s+(?<size>\d+)\s+(?<mon>[A-Za-z]{3})\s+(?<day>\d{1,2})\s+(?<when>\d{4}|\d{1,2}:\d{2})\s+(?<name>.+)$",
+            @"^(?<type>[-dlbcps])(?<perms>[rwxstST-]{9})(?<modeSuffix>[+.@]?)\s+(?<links>\d+)\s+(?<owner>\S+)\s+(?<group>\S+)\s+(?<size>\d+)\s+(?<mon>[A-Za-z]{3})\s+(?<day>\d{1,2})\s+(?<when>\d{4}|\d{1,2}:\d{2})\s+(?<name>.+)$",
             RegexOptions.Compiled);
 
         private static readonly Regex UnixWithoutGroup = new Regex(
-            @"^(?<type>[-dlbcps])(?<perms>[rwxstST-]{9})[+.@]?\s+(?<links>\d+)\s+(?<owner>\S+)\s+(?<size>\d+)\s+(?<mon>[A-Za-z]{3})\s+(?<day>\d{1,2})\s+(?<when>\d{4}|\d{1,2}:\d{2})\s+(?<name>.+)$",
+            @"^(?<type>[-dlbcps])(?<perms>[rwxstST-]{9})(?<modeSuffix>[+.@]?)\s+(?<links>\d+)\s+(?<owner>\S+)\s+(?<size>\d+)\s+(?<mon>[A-Za-z]{3})\s+(?<day>\d{1,2})\s+(?<when>\d{4}|\d{1,2}:\d{2})\s+(?<name>.+)$",
             RegexOptions.Compiled);
 
         private static readonly Regex DosListing = new Regex(
@@ -82,6 +82,8 @@ namespace PowerFTP
             entry.IsDirectory = type == "d";
             entry.Size = entry.IsDirectory ? 0 : size;
             entry.Modified = modified;
+            entry.Permission = type + match.Groups["perms"].Value + match.Groups["modeSuffix"].Value;
+            entry.Owner = match.Groups["owner"].Value;
             return entry;
         }
 

@@ -1174,7 +1174,15 @@ namespace PowerFTP
                     dateText = DateTime.Now.ToString("MMM dd HH:mm", CultureInfo.InvariantCulture);
                 }
                 string permissions = isDirectory ? "drwxr-xr-x" : "-rw-r--r--";
-                return permissions + " 1 owner group " + size.ToString(CultureInfo.InvariantCulture) + " " + dateText + " " + name;
+                return permissions + " 1 " + ListingOwner() + " group " + size.ToString(CultureInfo.InvariantCulture) + " " + dateText + " " + name;
+            }
+
+            private static string ListingOwner()
+            {
+                string owner = "";
+                try { owner = Environment.UserName; } catch { }
+                owner = (owner ?? "").Trim().Replace(' ', '_').Replace('\t', '_');
+                return owner.Length > 0 ? owner : "ftp";
             }
 
             private int OpenPassiveListener()

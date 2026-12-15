@@ -119,8 +119,11 @@ namespace PowerFTP.Tests
             Equal(1234L, entries[0].Size, "unix file size");
             Equal(12, entries[0].Modified.Hour, "unix time hour");
             Equal(34, entries[0].Modified.Minute, "unix time minute");
+            Equal("-rw-r--r--", entries[0].Permission, "unix permission");
+            Equal("ftp", entries[0].Owner, "unix owner");
             Equal("My Folder", entries[1].Name, "folder with space");
             Equal(true, entries[1].IsDirectory, "folder is directory");
+            Equal("drwxr-xr-x", entries[1].Permission, "unix directory permission");
             Equal("latest", entries[2].Name, "symlink target stripped");
             Equal(2024, entries[2].Modified.Year, "symlink year");
             Equal("file with spaces.txt", entries[3].Name, "fallback parser without group");
@@ -130,9 +133,21 @@ namespace PowerFTP.Tests
             Equal("report.pdf", entries[5].Name, "DOS file name");
             Equal(9876L, entries[5].Size, "DOS file size");
             Equal(15, entries[5].Modified.Hour, "DOS PM time");
+            Equal("", entries[5].Permission, "DOS permission unavailable");
+            Equal("", entries[5].Owner, "DOS owner unavailable");
 
             Equal(0, ListingParser.Parse("").Count, "empty listing");
             Equal(0, ListingParser.Parse("total 0\r\n").Count, "total-only listing");
+
+            FileEntry acl = ListingParser.TryParseLine("-rw-r--r--+ 1 alice staff 42 Jan 02 12:34 acl.txt");
+            Assert(acl != null, "ACL listing should parse");
+            Equal("-rw-r--r--+", acl.Permission, "ACL suffix in permission");
+            Equal("alice", acl.Owner, "ACL owner");
+
+            FileEntry noGroup = ListingParser.TryParseLine("-rwxr-xr-x 1 bob 1234 Jan 02 12:34 run.sh");
+            Assert(noGroup != null, "listing without group should parse");
+            Equal("-rwxr-xr-x", noGroup.Permission, "owner-only permission");
+            Equal("bob", noGroup.Owner, "owner-only owner");
         }
 
         private static void TestFileExtensions()

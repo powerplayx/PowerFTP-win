@@ -13,7 +13,8 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 ## Features
 
 - **Dual panes** — local and remote file lists, side by side in landscape and stacked top/bottom in portrait, with path boxes, Up, Refresh, and quick navigation.
-- **File Extension column** — both local and remote lists show a **File Extension** column with folder-aware values, and the column sorts like Name, Size, and Modified.
+- **File Extension column** — both local and remote lists show a **File Extension** column that sorts like Name, Size, and Modified; the remote copy is hidden on narrow windows to make room for permission and owner data.
+- **Remote permissions and owner** — the remote pane adds **Permission** and **Owner** columns parsed from Unix-style FTP listings, with dashes for DOS/IIS listings.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
 - **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
@@ -118,7 +119,8 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 - If nothing is checked, actions use the **highlighted row**. This keeps the app usable with a single tap on a file.
 - **New folder**, **Rename**, and **Delete** sit at the bottom of each pane and act on the checked items, or the highlighted item.
 - Deleting folders deletes their contents recursively after a confirmation prompt.
-- The **Name**, **File Extension**, **Size**, and **Modified** column headers sort the list. Extensions are shown without the leading dot, folders show a dash, and folders always stay above files.
+- The **Name**, **File Extension**, **Permission** (remote), **Owner** (remote), **Size**, and **Modified** column headers sort the list. Folders always stay above files.
+- Extensions are shown without the leading dot, and folders show a dash for the extension. Permission and owner are remote-only and show a dash for DOS/IIS listings, which do not include that metadata. The local pane shows Name, File Extension, Size, and Modified; the remote pane adds Permission and Owner and hides File Extension on narrow windows to keep file names readable.
 - Local paths can be typed directly; remote paths are absolute FTP paths such as `/public_html/`. Press Enter to navigate.
 - With the remote pane visible, double-clicking a local file queues it for upload. In Explorer mode (remote pane hidden), double-clicking a local file opens it with its default Windows application.
 - Drag files or folders from Windows Explorer and drop them anywhere on the remote pane to upload them. The file list outlines in teal and shows **Drop to upload** while a valid drop is over the pane; folders upload recursively. If a dropped item already exists in the remote folder, you are asked before anything is overwritten. While disconnected, the pane does not accept drops.
@@ -196,6 +198,7 @@ When passwords are included, each site also has a `"password"` field.
 - **Passive mode** is enabled by default and can be turned off per site.
 - **Trust invalid TLS certificate** is opt-in per site for self-signed or private-CA FTPS servers.
 - For Serve FTPS, enable **Trust invalid TLS certificate** on the site that connects to the built-in server's self-signed certificate.
+- **Permission** and **Owner** come from Unix-style `LIST` output. DOS/IIS listings show dashes because they do not carry that metadata; the built-in Serve listener reports the Windows user running Serve as the owner. Permission values are display-only; PowerFTP does not change remote permissions.
 - File and folder transfers overwrite existing targets after a confirmation prompt. Resume and directory synchronization are not implemented.
 - Folders are uploaded and downloaded recursively; reparse-point folders are not followed during upload.
 
