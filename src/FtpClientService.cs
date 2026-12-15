@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Security;
+using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
@@ -87,19 +88,50 @@ namespace PowerFTP
             // FtpWebRequest has no API for LIST options. Appending " -a" to the URI
             // makes it send LIST -a, which many FTP servers use to include dotfiles.
             // Without that, RMD fails on a folder whose remaining entries are hidden.
+            // Some servers reject LIST -a but expose hidden entries through MLSD, so
+            // merge an MLSD listing when it is available.
             if (!includeHidden) return ListDirectoryCore(remoteDirectory, false, ct);
+
+            List<FileEntry> listEntries = null;
+            Exception firstError = null;
             try
             {
-                return ListDirectoryCore(remoteDirectory, true, ct);
+                listEntries = ListDirectoryCore(remoteDirectory, true, ct);
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return ListDirectoryCore(remoteDirectory, false, ct);
+                firstError = ex;
             }
+
+            if (listEntries == null)
+            {
+                try
+                {
+                    listEntries = ListDirectoryCore(remoteDirectory, false, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    if (firstError == null) firstError = ex;
+                }
+            }
+
+            List<FileEntry> mlsdEntries;
+            if (TryListDirectoryMlsd(remoteDirectory, ct, out mlsdEntries))
+            {
+                if (listEntries == null) return mlsdEntries;
+                return MergeDirectoryEntries(listEntries, mlsdEntries);
+            }
+            if (listEntries != null) return listEntries;
+            if (firstError != null) throw firstError;
+            throw new IOException("The server returned no directory listing data.");
         }
 
         private List<FileEntry> ListDirectoryCore(string remoteDirectory, bool includeHidden, CancellationToken ct)
@@ -140,6 +172,116 @@ namespace PowerFTP
             {
                 throw Translate(ex, ct);
             }
+        }
+
+        private bool TryListDirectoryMlsd(string remoteDirectory, CancellationToken ct, out List<FileEntry> entries)
+        {
+            entries = null;
+            try
+            {
+                string normalized = NormalizeRemoteDirectory(remoteDirectory);
+                FtpWebRequest request = CreateListingRequest(normalized, false);
+                if (!TryUseMlsdMethod(request)) return false;
+                using (ct.Register(delegate { AbortQuietly(request); }))
+                {
+                    string text;
+                    using (FtpWebResponse response = (FtpWebResponse)request.GetResponse())
+                    {
+                        using (Stream stream = response.GetResponseStream())
+                        {
+                            if (stream == null) return false;
+                            using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), true, 4096, true))
+                            {
+                                text = reader.ReadToEnd();
+                            }
+                        }
+                    }
+
+                    ct.ThrowIfCancellationRequested();
+                    entries = ListingParser.ParseMlsd(text);
+                    return true;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static bool TryUseMlsdMethod(FtpWebRequest request)
+        {
+            // FtpWebRequest validates Method against a fixed set that predates MLSD,
+            // but the wire behavior of MLSD is the same as LIST. Replace the cached
+            // method metadata as a guarded fallback so servers that hide dot files
+            // from LIST (but return them for MLSD) are supported. Any reflection
+            // failure simply leaves the caller on the LIST path.
+            try
+            {
+                BindingFlags instanceFlags = BindingFlags.Instance | BindingFlags.NonPublic;
+                FieldInfo requestMethodField = typeof(FtpWebRequest).GetField("m_MethodInfo", instanceFlags);
+                if (requestMethodField == null) return false;
+                object listMethodInfo = requestMethodField.GetValue(request);
+                if (listMethodInfo == null) return false;
+
+                Type methodInfoType = listMethodInfo.GetType();
+                FieldInfo operationField = methodInfoType.GetField("Operation", instanceFlags);
+                FieldInfo methodFlagsField = methodInfoType.GetField("Flags", instanceFlags);
+                FieldInfo httpCommandField = methodInfoType.GetField("HttpCommand", instanceFlags);
+                if (operationField == null || methodFlagsField == null || httpCommandField == null) return false;
+
+                ConstructorInfo constructor = null;
+                ConstructorInfo[] constructors = methodInfoType.GetConstructors(instanceFlags);
+                for (int i = 0; i < constructors.Length; i++)
+                {
+                    if (constructors[i].GetParameters().Length == 4)
+                    {
+                        constructor = constructors[i];
+                        break;
+                    }
+                }
+                if (constructor == null) return false;
+
+                object mlsdMethodInfo = constructor.Invoke(new object[]
+                {
+                    "MLSD",
+                    operationField.GetValue(listMethodInfo),
+                    methodFlagsField.GetValue(listMethodInfo),
+                    httpCommandField.GetValue(listMethodInfo)
+                });
+                requestMethodField.SetValue(request, mlsdMethodInfo);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static List<FileEntry> MergeDirectoryEntries(List<FileEntry> primary, List<FileEntry> secondary)
+        {
+            List<FileEntry> result = new List<FileEntry>();
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            if (primary != null)
+            {
+                for (int i = 0; i < primary.Count; i++)
+                {
+                    FileEntry entry = primary[i];
+                    if (entry != null && names.Add(entry.Name)) result.Add(entry);
+                }
+            }
+            if (secondary != null)
+            {
+                for (int i = 0; i < secondary.Count; i++)
+                {
+                    FileEntry entry = secondary[i];
+                    if (entry != null && names.Add(entry.Name)) result.Add(entry);
+                }
+            }
+            return result;
         }
 
         public void UploadFile(string localPath, string remoteFilePath, Action<long> progress, CancellationToken ct)

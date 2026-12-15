@@ -7,7 +7,8 @@ namespace PowerFTP
 {
     /// <summary>
     /// Parses the traditional Unix "ls -l" and DOS/IIS directory listing formats
-    /// returned by FTP servers for LIST. FTP does not define a mandatory listing format.
+    /// returned by FTP servers for LIST, plus the machine-readable MLSx format
+    /// returned by MLSD. FTP does not define a mandatory LIST format.
     /// </summary>
     public static class ListingParser
     {
@@ -35,6 +36,97 @@ namespace PowerFTP
                 if (entry != null) result.Add(entry);
             }
             return result;
+        }
+
+        public static List<FileEntry> ParseMlsd(string listingText)
+        {
+            List<FileEntry> result = new List<FileEntry>();
+            if (string.IsNullOrEmpty(listingText)) return result;
+
+            string[] lines = listingText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                FileEntry entry = TryParseMlsdLine(lines[i]);
+                if (entry != null) result.Add(entry);
+            }
+            return result;
+        }
+
+        public static FileEntry TryParseMlsdLine(string rawLine)
+        {
+            if (rawLine == null) return null;
+            string line = rawLine.TrimEnd('\r', '\n');
+            if (line.Length == 0) return null;
+
+            int separator = line.IndexOf(' ');
+            if (separator <= 0) return null;
+
+            string facts = line.Substring(0, separator);
+            string name = line.Substring(separator + 1);
+            if (name.Length == 0) return null;
+
+            string type = "";
+            long size = 0;
+            DateTime modified = DateTime.MinValue;
+            string owner = "";
+            string[] parts = facts.Split(';');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i];
+                int equals = part.IndexOf('=');
+                if (equals <= 0) continue;
+                string key = part.Substring(0, equals);
+                string value = part.Substring(equals + 1);
+                if (string.Equals(key, "type", StringComparison.OrdinalIgnoreCase))
+                {
+                    type = value;
+                }
+                else if (string.Equals(key, "size", StringComparison.OrdinalIgnoreCase))
+                {
+                    long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out size);
+                }
+                else if (string.Equals(key, "modify", StringComparison.OrdinalIgnoreCase))
+                {
+                    modified = ParseMlsdDate(value);
+                }
+                else if (string.Equals(key, "UNIX.owner", StringComparison.OrdinalIgnoreCase))
+                {
+                    owner = value;
+                }
+            }
+
+            if (string.Equals(type, "cdir", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(type, "pdir", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            if (type.Length == 0) return null;
+            if (name == "." || name == "..") return null;
+
+            FileEntry entry = new FileEntry();
+            entry.Name = name;
+            entry.IsDirectory = string.Equals(type, "dir", StringComparison.OrdinalIgnoreCase);
+            entry.IsHidden = name.StartsWith(".", StringComparison.Ordinal);
+            entry.Size = entry.IsDirectory ? 0 : size;
+            entry.Modified = modified;
+            entry.Owner = owner;
+            return entry;
+        }
+
+        private static DateTime ParseMlsdDate(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length < 14) return DateTime.MinValue;
+            DateTime parsed;
+            if (!DateTime.TryParseExact(
+                value.Substring(0, 14),
+                "yyyyMMddHHmmss",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out parsed))
+            {
+                return DateTime.MinValue;
+            }
+            return parsed.ToLocalTime();
         }
 
         public static FileEntry TryParseLine(string rawLine)

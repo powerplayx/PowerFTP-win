@@ -66,6 +66,8 @@ namespace PowerFTP
 
         // Test hook that emulates FTP servers which omit dot files unless LIST -a is requested.
         internal bool HideDotFilesForTest { get; set; }
+        // Test hook that emulates FTP servers which reject LIST -a but support MLSD.
+        internal bool RejectListAForTest { get; set; }
 
         public int ClientCount
         {
@@ -475,6 +477,7 @@ namespace PowerFTP
                     _writer.WriteLine(" MDTM");
                     _writer.WriteLine(" PASV");
                     _writer.WriteLine(" EPSV");
+                    _writer.WriteLine(" MLSD");
                     _writer.WriteLine("211 End");
                     return true;
                 }
@@ -541,7 +544,7 @@ namespace PowerFTP
                 }
                 if (command == "HELP")
                 {
-                    Send("214 Commands: AUTH PBSZ PROT USER PASS QUIT NOOP SYST FEAT OPTS PWD CWD CDUP TYPE MODE STRU PASV EPSV LIST NLST RETR STOR SIZE MDTM DELE MKD RMD RNFR RNTO ABOR.");
+                    Send("214 Commands: AUTH PBSZ PROT USER PASS QUIT NOOP SYST FEAT OPTS PWD CWD CDUP TYPE MODE STRU PASV EPSV LIST NLST MLSD RETR STOR SIZE MDTM DELE MKD RMD RNFR RNTO ABOR.");
                     return true;
                 }
                 if (command == "STAT")
@@ -665,6 +668,11 @@ namespace PowerFTP
                 {
                     if (!RequirePrivateData()) return true;
                     return HandleListing(command == "NLST", arg);
+                }
+                if (command == "MLSD")
+                {
+                    if (!RequirePrivateData()) return true;
+                    return HandleMlsd(arg);
                 }
                 if (command == "STOR")
                 {
@@ -878,6 +886,11 @@ namespace PowerFTP
                     }
                     targetArg = pathParts.Count == 0 ? "" : string.Join(" ", pathParts.ToArray());
                 }
+                if (includeHidden && _owner.RejectListAForTest)
+                {
+                    Send("550 List -a is not supported by this server.");
+                    return true;
+                }
                 string virtualPath = NormalizeVirtualPath(targetArg, _currentDirectory);
                 string localPath;
                 string error;
@@ -887,6 +900,56 @@ namespace PowerFTP
                     return true;
                 }
                 string listing = BuildListing(localPath, namesOnly, includeHidden);
+                if (listing == null)
+                {
+                    Send("550 Failed to list directory.");
+                    return true;
+                }
+                TcpListener listener = TakePassiveListener();
+                if (listener == null)
+                {
+                    Send("425 Use PASV or EPSV first.");
+                    return true;
+                }
+                Send("150 Here comes the directory listing.");
+                TcpClient data = AcceptData(listener);
+                if (data == null)
+                {
+                    Send("425 Could not open data connection.");
+                    return true;
+                }
+                try
+                {
+                    byte[] bytes = new UTF8Encoding(false).GetBytes(listing);
+                    using (Stream stream = OpenDataStream(data))
+                    {
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush();
+                    }
+                    Send("226 Directory send OK.");
+                }
+                catch
+                {
+                    Send("426 Connection closed; transfer aborted.");
+                }
+                finally
+                {
+                    ReleaseDataClient(data);
+                }
+                return true;
+            }
+
+            private bool HandleMlsd(string arg)
+            {
+                string virtualPath = NormalizeVirtualPath(arg, _currentDirectory);
+                string localPath;
+                string error;
+                if (!TryResolveVirtual(virtualPath, out localPath, out error))
+                {
+                    Send("550 Failed to list directory.");
+                    return true;
+                }
+                string listing = BuildMlsdListing(localPath);
                 if (listing == null)
                 {
                     Send("550 Failed to list directory.");
@@ -1137,6 +1200,70 @@ namespace PowerFTP
                         if (!IsSafeSegment(name)) return null;
                         if (namesOnly) builder.Append(name).Append("\r\n");
                         else builder.Append(FormatListingEntry(name, localPath, false)).Append("\r\n");
+                    }
+                    else
+                    {
+                        return null;
+                    }
+                    return builder.ToString();
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+
+            private string BuildMlsdListing(string localPath)
+            {
+                try
+                {
+                    StringBuilder builder = new StringBuilder();
+                    if (Directory.Exists(localPath))
+                    {
+                        string[] entries = Directory.GetFileSystemEntries(localPath);
+                        Array.Sort(entries, delegate(string a, string b)
+                        {
+                            return StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b));
+                        });
+                        for (int i = 0; i < entries.Length; i++)
+                        {
+                            string entry = entries[i];
+                            string name = Path.GetFileName(entry);
+                            if (!IsSafeSegment(name)) continue;
+                            FileAttributes attributes;
+                            try { attributes = File.GetAttributes(entry); }
+                            catch { continue; }
+                            if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
+                            bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+                            long size = 0;
+                            DateTime modified = DateTime.UtcNow;
+                            if (isDirectory)
+                            {
+                                DateTime dirTime = Directory.GetLastWriteTimeUtc(entry);
+                                if (dirTime != DateTime.MinValue) modified = dirTime;
+                            }
+                            else
+                            {
+                                FileInfo info = new FileInfo(entry);
+                                size = info.Length;
+                                if (info.LastWriteTimeUtc != DateTime.MinValue) modified = info.LastWriteTimeUtc;
+                            }
+                            builder.Append("type=").Append(isDirectory ? "dir" : "file")
+                                .Append(";size=").Append(size.ToString(CultureInfo.InvariantCulture))
+                                .Append(";modify=").Append(modified.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture))
+                                .Append("; ").Append(name).Append("\r\n");
+                        }
+                    }
+                    else if (File.Exists(localPath))
+                    {
+                        string name = Path.GetFileName(localPath);
+                        if (!IsSafeSegment(name)) return null;
+                        FileInfo info = new FileInfo(localPath);
+                        builder.Append("type=file;size=")
+                            .Append(info.Length.ToString(CultureInfo.InvariantCulture))
+                            .Append(";modify=")
+                            .Append(info.LastWriteTimeUtc.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture))
+                            .Append("; ").Append(name).Append("\r\n");
                     }
                     else
                     {

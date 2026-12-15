@@ -146,6 +146,28 @@ namespace PowerFTP.Tests
             Equal(0, ListingParser.Parse("").Count, "empty listing");
             Equal(0, ListingParser.Parse("total 0\r\n").Count, "total-only listing");
 
+            string mlsd =
+                "type=file;size=1234;modify=20240102123456; readme.txt\r\n" +
+                "type=dir;size=0;modify=20240102123456; My Folder\r\n" +
+                "type=cdir;modify=20240102123456; .\r\n" +
+                "type=pdir;modify=20240102123456; ..\r\n" +
+                "type=file;size=2048;modify=20240102123456; .env\r\n" +
+                "type=OS.unix=slink;size=7;modify=20240102123456; latest\r\n" +
+                "not an mlsd line\r\n";
+            List<FileEntry> mlsdEntries = ListingParser.ParseMlsd(mlsd);
+            Equal(4, mlsdEntries.Count, "mlsd entry count");
+            Equal("readme.txt", mlsdEntries[0].Name, "mlsd file name");
+            Equal(false, mlsdEntries[0].IsDirectory, "mlsd file is not directory");
+            Equal(1234L, mlsdEntries[0].Size, "mlsd file size");
+            Equal(2024, mlsdEntries[0].Modified.Year, "mlsd modified year");
+            Equal("My Folder", mlsdEntries[1].Name, "mlsd folder with space");
+            Equal(true, mlsdEntries[1].IsDirectory, "mlsd folder is directory");
+            Equal(".env", mlsdEntries[2].Name, "mlsd hidden file");
+            Equal(true, mlsdEntries[2].IsHidden, "mlsd hidden flag");
+            Equal("latest", mlsdEntries[3].Name, "mlsd symlink name");
+            Equal(false, mlsdEntries[3].IsDirectory, "mlsd symlink is not directory");
+            Equal(0, ListingParser.ParseMlsd("").Count, "empty mlsd listing");
+
             FileEntry acl = ListingParser.TryParseLine("-rw-r--r--+ 1 alice staff 42 Jan 02 12:34 acl.txt");
             Assert(acl != null, "ACL listing should parse");
             Equal("-rw-r--r--+", acl.Permission, "ACL suffix in permission");
@@ -827,6 +849,21 @@ namespace PowerFTP.Tests
                         List<string> hiddenFailures = service.DeleteRemoteDirectoryRecursive("/HiddenTree", null, CancellationToken.None);
                         Equal(0, hiddenFailures.Count, "hidden remote tree delete failures");
                         Assert(!Directory.Exists(hiddenTree), "hidden remote tree should be deleted");
+
+                        string mlsdTree = Path.Combine(root, "MlsdHiddenTree");
+                        Directory.CreateDirectory(Path.Combine(mlsdTree, ".hidden-dir"));
+                        File.WriteAllText(Path.Combine(mlsdTree, "visible.txt"), "visible");
+                        File.WriteAllText(Path.Combine(mlsdTree, ".htaccess"), "hidden");
+                        File.WriteAllText(Path.Combine(mlsdTree, ".hidden-dir", "deep.txt"), "deep");
+                        server.RejectListAForTest = true;
+                        List<FileEntry> mlsdWithHidden = service.ListDirectory("/MlsdHiddenTree", true, CancellationToken.None);
+                        Equal(3, mlsdWithHidden.Count, "MLSD fallback hidden listing count");
+                        Assert(mlsdWithHidden.Any(e => e.Name == ".htaccess" && e.IsHidden && !e.IsDirectory), "MLSD fallback should include hidden files");
+                        Assert(mlsdWithHidden.Any(e => e.Name == ".hidden-dir" && e.IsHidden && e.IsDirectory), "MLSD fallback should include hidden folders");
+                        List<string> mlsdFailures = service.DeleteRemoteDirectoryRecursive("/MlsdHiddenTree", null, CancellationToken.None);
+                        Equal(0, mlsdFailures.Count, "MLSD fallback hidden tree delete failures");
+                        Assert(!Directory.Exists(mlsdTree), "MLSD fallback hidden tree should be deleted");
+                        server.RejectListAForTest = false;
                         server.HideDotFilesForTest = false;
                     }
 
