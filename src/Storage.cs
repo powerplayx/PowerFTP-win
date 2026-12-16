@@ -138,6 +138,7 @@ namespace PowerFTP
                 // field; the remote pane should be visible by default for those users.
                 settings.ShowRemotePane = stored.ShowRemotePane ?? true;
                 settings.ShowHiddenFiles = stored.ShowHiddenFiles ?? false;
+                settings.ZoomPercent = AppZoom.Normalize(stored.ZoomPercent ?? AppZoom.DefaultPercent);
                 settings.ServeRoot = stored.ServeRoot ?? "";
                 settings.ServeUsername = stored.ServeUsername ?? "";
                 settings.ServePassword = Unprotect(stored.ServePasswordProtected);
@@ -167,6 +168,7 @@ namespace PowerFTP
             stored.Maximized = settings.Maximized;
             stored.ShowRemotePane = settings.ShowRemotePane;
             stored.ShowHiddenFiles = settings.ShowHiddenFiles;
+            stored.ZoomPercent = settings.ZoomPercent;
             stored.ServeRoot = settings.ServeRoot ?? "";
             stored.ServeUsername = settings.ServeUsername ?? "";
             stored.ServePasswordProtected = Protect(settings.ServePassword);
@@ -450,6 +452,7 @@ namespace PowerFTP
             public bool Maximized;
             public bool? ShowRemotePane;
             public bool? ShowHiddenFiles;
+            public int? ZoomPercent;
             public string ServeRoot;
             public string ServeUsername;
             public string ServePasswordProtected;

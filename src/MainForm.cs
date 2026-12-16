@@ -32,6 +32,7 @@ namespace PowerFTP
         private bool _localOpBusy;
         private bool _remoteOpBusy;
         private bool _closing;
+        private bool _restarting;
         private bool _showRemotePane = true;
         private bool _showHiddenFiles;
         private FilePane _activePane;
@@ -52,6 +53,8 @@ namespace PowerFTP
         {
             _storage = new Storage();
             _settings = _storage.LoadSettings();
+            Ui.SetZoom(_settings.ZoomPercent);
+            Font = Ui.Body;
             _sites = _storage.LoadSites();
             if (!string.IsNullOrEmpty(_storage.LastError)) _startupWarning = _storage.LastError;
             ThemeManager.SetTheme(_settings.Theme);
@@ -88,14 +91,12 @@ namespace PowerFTP
             _content.Controls.Add(_remotePane);
             _content.Controls.Add(_rail);
 
-            _header.ShowHiddenFiles = _showHiddenFiles;
             _header.SitePickerClicked += OnSitePickerClicked;
             _header.ConnectClicked += OnConnectClicked;
             _header.ManageSitesClicked += OnManageSitesClicked;
             _header.ExportClicked += OnExportClicked;
             _header.RemoteToggleClicked += OnRemoteToggleClicked;
-            _header.ThemeChanged += OnThemeChanged;
-            _header.ShowHiddenChanged += OnShowHiddenChanged;
+            _header.SettingsClicked += OnSettingsClicked;
 
             _localPane.UpClicked += OnLocalUpClicked;
             _localPane.RefreshClicked += OnLocalRefreshClicked;
@@ -492,7 +493,7 @@ namespace PowerFTP
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (_queue.IsBusy && e.CloseReason == CloseReason.UserClosing)
+            if (_queue.IsBusy && !_restarting && e.CloseReason == CloseReason.UserClosing)
             {
                 bool ok = Dialogs.Confirm(this, "Transfers are still running", "Cancel the active transfer and exit PowerFTP?", "Exit", true);
                 if (!ok)
@@ -663,9 +664,35 @@ namespace PowerFTP
             SaveSettingsSafe();
         }
 
+        private void OnSettingsClicked(object sender, EventArgs e)
+        {
+            bool restart = false;
+            using (SettingsForm form = new SettingsForm(_showHiddenFiles, _settings.ZoomPercent))
+            {
+                form.ThemeChanged += OnThemeChanged;
+                form.ShowHiddenChanged += OnShowHiddenChanged;
+                form.ZoomChanged += OnSettingsZoomChanged;
+                form.ShowDialog(this);
+                restart = form.RestartRequested;
+            }
+            if (restart) RestartForAppZoom();
+        }
+
+        private void OnSettingsZoomChanged(object sender, EventArgs e)
+        {
+            SettingsForm form = sender as SettingsForm;
+            if (form == null) return;
+            int zoom = form.SelectedZoom;
+            if (_settings.ZoomPercent == zoom) return;
+            _settings.ZoomPercent = zoom;
+            SaveSettingsSafe();
+        }
+
         private async void OnShowHiddenChanged(object sender, EventArgs e)
         {
-            bool show = _header.ShowHiddenFiles;
+            SettingsForm form = sender as SettingsForm;
+            if (form == null) return;
+            bool show = form.ShowHiddenFiles;
             if (show == _showHiddenFiles) return;
             _showHiddenFiles = show;
             _settings.ShowHiddenFiles = show;
@@ -675,6 +702,25 @@ namespace PowerFTP
             if (_closing) return;
             await LoadLocalAsync(_localPath, false, false);
             if (!_closing && _connected && _client != null) await LoadRemoteAsync(_remotePath, false);
+        }
+
+        private void RestartForAppZoom()
+        {
+            if (_restarting) return;
+            if (_queue.IsBusy)
+            {
+                bool ok = Dialogs.Confirm(this, "Restart PowerFTP",
+                    "The current transfer is still running. Restart PowerFTP and cancel it?", "Restart", true);
+                if (!ok)
+                {
+                    SetStatus("App zoom will apply the next time PowerFTP starts.", StatusTone.Normal);
+                    return;
+                }
+                _queue.CancelCurrent();
+            }
+            _restarting = true;
+            Program.RestartRequested = true;
+            Close();
         }
 
         private void OnServeClicked(object sender, EventArgs e)

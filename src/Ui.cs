@@ -67,19 +67,39 @@ namespace PowerFTP
         public const string Ellipsis = "\u2026";
 
         public static float Scale = 1f;
+        private static float _dpiScale = 1f;
+        private static float _zoom = 1f;
+        private static int _zoomPercent = AppZoom.DefaultPercent;
+        private static Font _title = CreateFont("Segoe UI", 15.5f, FontStyle.Bold);
+        private static Font _dialogTitle = CreateFont("Segoe UI", 17f, FontStyle.Bold);
+        private static Font _heading = CreateFont("Segoe UI", 12f, FontStyle.Bold);
+        private static Font _subheading = CreateFont("Segoe UI", 10.5f, FontStyle.Bold);
+        private static Font _body = CreateFont("Segoe UI", 10f, FontStyle.Regular);
+        private static Font _bodyStrong = CreateFont("Segoe UI", 10f, FontStyle.Bold);
+        private static Font _small = CreateFont("Segoe UI", 8.5f, FontStyle.Regular);
+        private static Font _smallStrong = CreateFont("Segoe UI", 8.5f, FontStyle.Bold);
+        private static Font _buttonFont = CreateFont("Segoe UI", 9.5f, FontStyle.Bold);
+        private static Font _railButton = CreateFont("Segoe UI", 10.5f, FontStyle.Bold);
+        private static Font _tiny = CreateFont("Segoe UI", 8f, FontStyle.Regular);
+        private static Font _mono = CreateFont("Consolas", 9.5f, FontStyle.Regular);
 
-        public static readonly Font Title = new Font("Segoe UI", 15.5f, FontStyle.Bold);
-        public static readonly Font DialogTitle = new Font("Segoe UI", 17f, FontStyle.Bold);
-        public static readonly Font Heading = new Font("Segoe UI", 12f, FontStyle.Bold);
-        public static readonly Font Subheading = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-        public static readonly Font Body = new Font("Segoe UI", 10f, FontStyle.Regular);
-        public static readonly Font BodyStrong = new Font("Segoe UI", 10f, FontStyle.Bold);
-        public static readonly Font Small = new Font("Segoe UI", 8.5f, FontStyle.Regular);
-        public static readonly Font SmallStrong = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-        public static readonly Font ButtonFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-        public static readonly Font RailButton = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-        public static readonly Font Tiny = new Font("Segoe UI", 8f, FontStyle.Regular);
-        public static readonly Font Mono = new Font("Consolas", 9.5f, FontStyle.Regular);
+        public static Font Title { get { return _title; } }
+        public static Font DialogTitle { get { return _dialogTitle; } }
+        public static Font Heading { get { return _heading; } }
+        public static Font Subheading { get { return _subheading; } }
+        public static Font Body { get { return _body; } }
+        public static Font BodyStrong { get { return _bodyStrong; } }
+        public static Font Small { get { return _small; } }
+        public static Font SmallStrong { get { return _smallStrong; } }
+        public static Font ButtonFont { get { return _buttonFont; } }
+        public static Font RailButton { get { return _railButton; } }
+        public static Font Tiny { get { return _tiny; } }
+        public static Font Mono { get { return _mono; } }
+
+        public static int ZoomPercent
+        {
+            get { return _zoomPercent; }
+        }
 
         public static readonly Icon AppIcon = LoadIcon();
 
@@ -89,14 +109,51 @@ namespace PowerFTP
             {
                 using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
                 {
-                    Scale = g.DpiX / 96f;
+                    _dpiScale = g.DpiX / 96f;
                 }
             }
             catch
             {
-                Scale = 1f;
+                _dpiScale = 1f;
             }
-            if (Scale < 1f) Scale = 1f;
+            if (_dpiScale < 1f) _dpiScale = 1f;
+            UpdateScale();
+        }
+
+        public static void SetZoom(int percent)
+        {
+            int normalized = AppZoom.Normalize(percent);
+            if (normalized == _zoomPercent)
+            {
+                UpdateScale();
+                return;
+            }
+            _zoomPercent = normalized;
+            UpdateScale();
+            _title = CreateFont("Segoe UI", 15.5f, FontStyle.Bold);
+            _dialogTitle = CreateFont("Segoe UI", 17f, FontStyle.Bold);
+            _heading = CreateFont("Segoe UI", 12f, FontStyle.Bold);
+            _subheading = CreateFont("Segoe UI", 10.5f, FontStyle.Bold);
+            _body = CreateFont("Segoe UI", 10f, FontStyle.Regular);
+            _bodyStrong = CreateFont("Segoe UI", 10f, FontStyle.Bold);
+            _small = CreateFont("Segoe UI", 8.5f, FontStyle.Regular);
+            _smallStrong = CreateFont("Segoe UI", 8.5f, FontStyle.Bold);
+            _buttonFont = CreateFont("Segoe UI", 9.5f, FontStyle.Bold);
+            _railButton = CreateFont("Segoe UI", 10.5f, FontStyle.Bold);
+            _tiny = CreateFont("Segoe UI", 8f, FontStyle.Regular);
+            _mono = CreateFont("Consolas", 9.5f, FontStyle.Regular);
+        }
+
+        private static void UpdateScale()
+        {
+            _zoom = _zoomPercent / 100f;
+            Scale = _dpiScale * _zoom;
+        }
+
+        private static Font CreateFont(string family, float size, FontStyle style)
+        {
+            if (size < 1f) size = 1f;
+            return new Font(family, size * _zoom, style);
         }
 
         private static Icon LoadIcon()

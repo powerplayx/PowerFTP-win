@@ -11,9 +11,8 @@ namespace PowerFTP
         private readonly FlatButton _connectButton;
         private readonly FlatButton _sitesButton;
         private readonly FlatButton _exportButton;
-        private readonly CheckBoxEx _showHiddenCheck;
         private readonly FlatButton _remoteToggle;
-        private readonly ThemeComboBox _themeCombo;
+        private readonly FlatButton _settingsButton;
         private bool _connected;
         private bool _connecting;
         private bool _hasSites;
@@ -23,8 +22,7 @@ namespace PowerFTP
         public event EventHandler ManageSitesClicked;
         public event EventHandler ExportClicked;
         public event EventHandler RemoteToggleClicked;
-        public event EventHandler ThemeChanged;
-        public event EventHandler ShowHiddenChanged;
+        public event EventHandler SettingsClicked;
 
         public HeaderBar()
         {
@@ -96,17 +94,6 @@ namespace PowerFTP
             };
             Controls.Add(_exportButton);
 
-            _showHiddenCheck = new CheckBoxEx();
-            _showHiddenCheck.Text = "Show hidden files";
-            _showHiddenCheck.Height = Ui.S(46);
-            _showHiddenCheck.BackColor = ThemeManager.Current.Window;
-            _showHiddenCheck.CheckedChanged += delegate
-            {
-                EventHandler h = ShowHiddenChanged;
-                if (h != null) h(this, EventArgs.Empty);
-            };
-            Controls.Add(_showHiddenCheck);
-
             _remoteToggle = new FlatButton();
             _remoteToggle.Style = ButtonStyle.Primary;
             _remoteToggle.Text = "Remote";
@@ -114,7 +101,7 @@ namespace PowerFTP
             _remoteToggle.IconSize = 15f;
             _remoteToggle.HorizontalPadding = 8f;
             _remoteToggle.Height = Ui.S(46);
-            _remoteToggle.Width = Ui.S(88);
+            _remoteToggle.Width = Ui.S(100);
             _remoteToggle.BackColor = ThemeManager.Current.Window;
             _remoteToggle.AccessibleName = "Hide remote pane";
             _remoteToggle.Click += delegate
@@ -124,16 +111,22 @@ namespace PowerFTP
             };
             Controls.Add(_remoteToggle);
 
-            _themeCombo = new ThemeComboBox();
-            _themeCombo.Height = Ui.S(46);
-            _themeCombo.Width = Ui.S(132);
-            _themeCombo.BackColor = ThemeManager.Current.Window;
-            _themeCombo.ThemeChanged += delegate
+            _settingsButton = new FlatButton();
+            _settingsButton.Style = ButtonStyle.Secondary;
+            _settingsButton.Icon = AppIcon.Settings;
+            _settingsButton.IconSize = 19f;
+            _settingsButton.HorizontalPadding = 0f;
+            _settingsButton.Height = Ui.S(46);
+            _settingsButton.Width = Ui.S(46);
+            _settingsButton.BackColor = ThemeManager.Current.Window;
+            _settingsButton.AccessibleName = "Settings";
+            _settingsButton.AccessibleDescription = "Open settings for theme, app zoom, and hidden files.";
+            _settingsButton.Click += delegate
             {
-                EventHandler h = ThemeChanged;
+                EventHandler h = SettingsClicked;
                 if (h != null) h(this, EventArgs.Empty);
             };
-            Controls.Add(_themeCombo);
+            Controls.Add(_settingsButton);
         }
 
         public void ApplyTheme()
@@ -144,25 +137,14 @@ namespace PowerFTP
             _connectButton.BackColor = p.Window;
             _sitesButton.BackColor = p.Window;
             _exportButton.BackColor = p.Window;
-            _showHiddenCheck.BackColor = p.Window;
             _remoteToggle.BackColor = p.Window;
-            _themeCombo.BackColor = p.Window;
+            _settingsButton.BackColor = p.Window;
             Invalidate();
         }
 
         public Control SitePickerAnchor
         {
             get { return _sitePicker; }
-        }
-
-        public bool ShowHiddenFiles
-        {
-            get { return _showHiddenCheck.Checked; }
-            set
-            {
-                if (_showHiddenCheck.Checked == value) return;
-                _showHiddenCheck.Checked = value;
-            }
         }
 
         public void SetSiteLabel(string siteName, bool hasSites)
@@ -214,33 +196,25 @@ namespace PowerFTP
 
         private static bool IsCompactWidth(int width)
         {
-            // The header needs room for the Remote toggle, theme drop-down, and hidden-files check box.
-            return width < Ui.S(1340);
+            // The header needs room for the Remote toggle and the settings button.
+            return width < Ui.S(1080);
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
             if (_sitePicker == null || _connectButton == null || _sitesButton == null || _exportButton == null
-                || _showHiddenCheck == null || _remoteToggle == null || _themeCombo == null) return;
-
-            _showHiddenCheck.Font = IsCompactWidth(Width) ? Ui.Body : Ui.BodyStrong;
+                || _remoteToggle == null || _settingsButton == null) return;
 
             if (IsCompactWidth(Width))
             {
                 int pad = Ui.S(12);
-                int themeWidth = Ui.S(132);
-                int themeHeight = Ui.S(42);
-                int themeX = Math.Max(pad, Width - pad - themeWidth);
-                _themeCombo.SetBounds(themeX, Ui.S(8), themeWidth, themeHeight);
-                int remoteWidth = Ui.S(88);
-                _remoteToggle.SetBounds(Math.Max(pad, themeX - Ui.S(8) - remoteWidth), Ui.S(8), remoteWidth, themeHeight);
-                int checkWidth = _showHiddenCheck.PreferredWidth;
-                int compactTitleX = Ui.S(12) + Ui.S(36) + Ui.S(10);
-                int checkX = compactTitleX + Ui.MeasureTextWidth("PowerFTP", Ui.Title) + Ui.S(18);
-                int maxCheckX = _remoteToggle.Left - Ui.S(10) - checkWidth;
-                if (checkX > maxCheckX) checkX = Math.Max(Ui.S(12), maxCheckX);
-                _showHiddenCheck.SetBounds(checkX, Ui.S(8), checkWidth, themeHeight);
+                int topHeight = Ui.S(42);
+                int settingsSize = Ui.S(46);
+                int settingsX = Math.Max(pad, Width - pad - settingsSize);
+                _settingsButton.SetBounds(settingsX, Ui.S(8), settingsSize, topHeight);
+                int remoteWidth = Ui.S(100);
+                _remoteToggle.SetBounds(Math.Max(pad, settingsX - Ui.S(8) - remoteWidth), Ui.S(8), remoteWidth, topHeight);
 
                 int rowY = Ui.S(56);
                 int buttonHeight = Ui.S(46);
@@ -270,10 +244,8 @@ namespace PowerFTP
             _connectButton.SetBounds(_sitePicker.Right + Ui.S(10), buttonY, Ui.S(136), Ui.S(46));
             _sitesButton.SetBounds(_connectButton.Right + Ui.S(8), buttonY, Ui.S(96), Ui.S(46));
             _exportButton.SetBounds(_sitesButton.Right + Ui.S(8), buttonY, Ui.S(102), Ui.S(46));
-            _themeCombo.SetBounds(Width - Ui.S(20) - Ui.S(132), buttonY, Ui.S(132), Ui.S(46));
-            _remoteToggle.SetBounds(_themeCombo.Left - Ui.S(8) - Ui.S(88), buttonY, Ui.S(88), Ui.S(46));
-            int hiddenWidth = _showHiddenCheck.PreferredWidth;
-            _showHiddenCheck.SetBounds(_remoteToggle.Left - Ui.S(12) - hiddenWidth, buttonY, hiddenWidth, Ui.S(46));
+            _settingsButton.SetBounds(Width - Ui.S(20) - Ui.S(46), buttonY, Ui.S(46), Ui.S(46));
+            _remoteToggle.SetBounds(_settingsButton.Left - Ui.S(8) - Ui.S(100), buttonY, Ui.S(100), Ui.S(46));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -299,7 +271,7 @@ namespace PowerFTP
             int titleX = logoX + logoSize + (compact ? Ui.S(10) : Ui.S(12));
             if (compact)
             {
-                float titleWidth = Math.Max(40f, Width - titleX - Ui.S(270));
+                float titleWidth = Math.Max(40f, Width - titleX - Ui.S(178));
                 Ui.DrawText(g, "PowerFTP", Ui.Title, p.Text, new RectangleF(titleX, Ui.S(7), titleWidth, Ui.S(42)), StringAlignment.Near, StringAlignment.Center, true);
             }
             else

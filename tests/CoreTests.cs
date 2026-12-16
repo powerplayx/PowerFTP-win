@@ -287,6 +287,7 @@ namespace PowerFTP.Tests
                 settings.Maximized = true;
                 settings.ShowRemotePane = false;
                 settings.ShowHiddenFiles = true;
+                settings.ZoomPercent = 125;
                 settings.ServeRoot = "C:\\Inbox";
                 settings.ServeUsername = "receiver";
                 settings.ServePassword = "server-secret";
@@ -302,6 +303,7 @@ namespace PowerFTP.Tests
                 Equal(true, loaded.Maximized, "maximized");
                 Equal(false, loaded.ShowRemotePane, "remote pane visibility");
                 Equal(true, loaded.ShowHiddenFiles, "hidden files visibility");
+                Equal(125, loaded.ZoomPercent, "app zoom");
                 Equal("C:\\Inbox", loaded.ServeRoot, "serve root");
                 Equal("receiver", loaded.ServeUsername, "serve username");
                 Equal("server-secret", loaded.ServePassword, "serve password");
@@ -317,6 +319,7 @@ namespace PowerFTP.Tests
                 AppSettings legacy = storage.LoadSettings();
                 Equal(true, legacy.ShowRemotePane, "legacy remote pane visibility default");
                 Equal(false, legacy.ShowHiddenFiles, "legacy hidden files visibility default");
+                Equal(100, legacy.ZoomPercent, "legacy app zoom default");
                 Equal("", legacy.ServeUsername, "legacy serve username default");
                 Equal(2121, legacy.ServePort, "legacy serve port default");
                 Equal(true, legacy.ServeUseTls, "legacy serve TLS default");

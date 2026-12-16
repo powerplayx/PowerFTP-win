@@ -43,6 +43,28 @@ namespace PowerFTP
         }
     }
 
+    public static class AppZoom
+    {
+        public const int DefaultPercent = 100;
+        public static readonly int[] SupportedPercents = new int[] { 80, 100, 125, 150 };
+
+        public static int Normalize(int percent)
+        {
+            int best = DefaultPercent;
+            int bestDistance = int.MaxValue;
+            for (int i = 0; i < SupportedPercents.Length; i++)
+            {
+                int distance = Math.Abs(percent - SupportedPercents[i]);
+                if (distance < bestDistance)
+                {
+                    best = SupportedPercents[i];
+                    bestDistance = distance;
+                }
+            }
+            return best;
+        }
+    }
+
     public sealed class AppSettings
     {
         public string Theme = "dark";
@@ -53,6 +75,7 @@ namespace PowerFTP
         public bool Maximized = false;
         public bool ShowRemotePane = true;
         public bool ShowHiddenFiles = false;
+        public int ZoomPercent = AppZoom.DefaultPercent;
         public string ServeRoot = "";
         public string ServeUsername = "";
         public string ServePassword = "";

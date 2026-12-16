@@ -8,6 +8,8 @@ namespace PowerFTP
 {
     internal static class Program
     {
+        internal static bool RestartRequested;
+
         [STAThread]
         private static void Main(string[] args)
         {
@@ -22,11 +24,16 @@ namespace PowerFTP
                 DebugLog("Scale initialized: " + Ui.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += OnThreadException;
-                DebugLog("Creating MainForm");
-                MainForm form = new MainForm();
-                DebugLog("MainForm created");
-                Application.Run(form);
-                DebugLog("Message loop exited");
+                while (true)
+                {
+                    DebugLog("Creating MainForm");
+                    MainForm form = new MainForm();
+                    DebugLog("MainForm created");
+                    Application.Run(form);
+                    DebugLog("Message loop exited");
+                    if (!RestartRequested) break;
+                    RestartRequested = false;
+                }
             }
             catch (Exception ex)
             {

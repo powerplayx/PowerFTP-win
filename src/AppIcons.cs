@@ -39,7 +39,8 @@ namespace PowerFTP
         Success,
         Monitor,
         Globe,
-        Drive
+        Drive,
+        Settings
     }
 
     /// <summary>
@@ -258,6 +259,26 @@ namespace PowerFTP
                     g.FillEllipse(brush, 6.2f, 11.3f, 2.2f, 2.2f);
                     Line(g, pen, 11, 12.4f, 17.5f, 12.4f);
                     break;
+                case AppIcon.Settings:
+                    using (GraphicsPath gear = new GraphicsPath())
+                    {
+                        const int teeth = 8;
+                        PointF[] outer = new PointF[teeth * 4];
+                        int index = 0;
+                        for (int i = 0; i < teeth; i++)
+                        {
+                            float start = i * 45f;
+                            outer[index++] = Polar(12f, 12f, 10f, start - 9f);
+                            outer[index++] = Polar(12f, 12f, 10f, start + 9f);
+                            outer[index++] = Polar(12f, 12f, 7f, start + 9f);
+                            outer[index++] = Polar(12f, 12f, 7f, start + 36f);
+                        }
+                        gear.FillMode = FillMode.Alternate;
+                        gear.AddPolygon(outer);
+                        gear.AddEllipse(8.7f, 8.7f, 6.6f, 6.6f);
+                        g.FillPath(brush, gear);
+                    }
+                    break;
             }
         }
 
@@ -293,6 +314,13 @@ namespace PowerFTP
         private static void Line(Graphics g, Pen pen, float x1, float y1, float x2, float y2)
         {
             g.DrawLine(pen, x1, y1, x2, y2);
+        }
+
+        private static PointF Polar(float centerX, float centerY, float radius, float degrees)
+        {
+            double radians = degrees * Math.PI / 180.0;
+            return new PointF(centerX + (float)Math.Cos(radians) * radius,
+                centerY + (float)Math.Sin(radians) * radius);
         }
 
         private static void Polyline(Graphics g, Pen pen, params float[] points)

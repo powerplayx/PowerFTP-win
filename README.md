@@ -18,13 +18,14 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Remote permissions and owner** — the remote pane adds **Permission** and **Owner** columns parsed from Unix-style FTP listings, with dashes for DOS/IIS listings.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
-- **Hidden files** — a remembered **Show hidden files** check box in the header reveals local hidden items and remote dotfiles; hidden names and icons are drawn in a distinct purple so they are easy to recognize.
+- **Hidden files** — a remembered **Show hidden files** switch in Settings reveals local hidden items and remote dotfiles; hidden names and icons are drawn in a distinct purple so they are easy to recognize.
 - **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
 - **Connection tester** — test a profile from the editor before saving it.
-- **Dark and light themes** — choose Light or Dark from the theme drop-down in the header; the choice is remembered.
+- **Dark and light themes** — choose Light or Dark from the theme drop-down in Settings; the choice is remembered.
+- **Settings and app zoom** — the gear button opens a Settings page with the theme selector, hidden-files switch, and an **App zoom** control (80%, 100%, 125%, or 150%); a new zoom level applies after PowerFTP restarts.
 - **Transfers** — upload/download files, folders, and nested folder trees; up to two files transfer at once for faster batches; overwrite confirmation; live progress with percentages for files and finished/total file counts for folders; queue dialog; cancel the current transfer.
 - **Explorer drag-and-drop** — drop files or folders from Windows Explorer onto the remote pane to upload them, or onto the local pane to copy them into the current local folder. Drop targets highlight, folders recurse, and existing items are confirmed before overwriting.
 - **File management** — New folder, Rename, and recursive Delete for both local and remote panes; read-only local items are handled and failed items are reported without stopping the rest of the deletion.
