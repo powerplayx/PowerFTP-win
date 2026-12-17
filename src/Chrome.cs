@@ -11,7 +11,7 @@ namespace PowerFTP
         private readonly FlatButton _connectButton;
         private readonly FlatButton _sitesButton;
         private readonly FlatButton _exportButton;
-        private readonly FlatButton _remoteToggle;
+        private readonly PaneModeComboBox _paneMode;
         private readonly FlatButton _settingsButton;
         private bool _connected;
         private bool _connecting;
@@ -21,7 +21,7 @@ namespace PowerFTP
         public event EventHandler ConnectClicked;
         public event EventHandler ManageSitesClicked;
         public event EventHandler ExportClicked;
-        public event EventHandler RemoteToggleClicked;
+        public event EventHandler PaneModeChanged;
         public event EventHandler SettingsClicked;
 
         public HeaderBar()
@@ -94,22 +94,16 @@ namespace PowerFTP
             };
             Controls.Add(_exportButton);
 
-            _remoteToggle = new FlatButton();
-            _remoteToggle.Style = ButtonStyle.Primary;
-            _remoteToggle.Text = "Remote";
-            _remoteToggle.Icon = AppIcon.Monitor;
-            _remoteToggle.IconSize = 15f;
-            _remoteToggle.HorizontalPadding = 8f;
-            _remoteToggle.Height = Ui.S(46);
-            _remoteToggle.Width = Ui.S(100);
-            _remoteToggle.BackColor = ThemeManager.Current.Window;
-            _remoteToggle.AccessibleName = "Hide remote pane";
-            _remoteToggle.Click += delegate
+            _paneMode = new PaneModeComboBox();
+            _paneMode.Height = Ui.S(46);
+            _paneMode.Width = Ui.S(150);
+            _paneMode.BackColor = ThemeManager.Current.Window;
+            _paneMode.PaneModeChanged += delegate
             {
-                EventHandler h = RemoteToggleClicked;
+                EventHandler h = PaneModeChanged;
                 if (h != null) h(this, EventArgs.Empty);
             };
-            Controls.Add(_remoteToggle);
+            Controls.Add(_paneMode);
 
             _settingsButton = new FlatButton();
             _settingsButton.Style = ButtonStyle.Secondary;
@@ -137,7 +131,7 @@ namespace PowerFTP
             _connectButton.BackColor = p.Window;
             _sitesButton.BackColor = p.Window;
             _exportButton.BackColor = p.Window;
-            _remoteToggle.BackColor = p.Window;
+            _paneMode.BackColor = p.Window;
             _settingsButton.BackColor = p.Window;
             Invalidate();
         }
@@ -154,11 +148,14 @@ namespace PowerFTP
             _exportButton.Enabled = hasSites;
         }
 
-        public void SetRemotePaneVisible(bool visible)
+        public string PaneMode
         {
-            _remoteToggle.Style = visible ? ButtonStyle.Primary : ButtonStyle.Secondary;
-            _remoteToggle.AccessibleName = visible ? "Hide remote pane" : "Show remote pane";
-            _remoteToggle.Invalidate();
+            get { return _paneMode.PaneMode; }
+        }
+
+        public void SetPaneMode(string mode)
+        {
+            _paneMode.SetPaneMode(mode);
         }
 
         public void SetConnectionState(bool connected, bool connecting)
@@ -196,15 +193,15 @@ namespace PowerFTP
 
         private static bool IsCompactWidth(int width)
         {
-            // The header needs room for the Remote toggle and the settings button.
-            return width < Ui.S(1080);
+            // The header needs room for the pane selector and the settings button.
+            return width < Ui.S(1120);
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
             if (_sitePicker == null || _connectButton == null || _sitesButton == null || _exportButton == null
-                || _remoteToggle == null || _settingsButton == null) return;
+                || _paneMode == null || _settingsButton == null) return;
 
             if (IsCompactWidth(Width))
             {
@@ -213,8 +210,8 @@ namespace PowerFTP
                 int settingsSize = Ui.S(46);
                 int settingsX = Math.Max(pad, Width - pad - settingsSize);
                 _settingsButton.SetBounds(settingsX, Ui.S(8), settingsSize, topHeight);
-                int remoteWidth = Ui.S(100);
-                _remoteToggle.SetBounds(Math.Max(pad, settingsX - Ui.S(8) - remoteWidth), Ui.S(8), remoteWidth, topHeight);
+                int paneWidth = Ui.S(150);
+                _paneMode.SetBounds(Math.Max(pad, settingsX - Ui.S(8) - paneWidth), Ui.S(8), paneWidth, topHeight);
 
                 int rowY = Ui.S(56);
                 int buttonHeight = Ui.S(46);
@@ -245,7 +242,7 @@ namespace PowerFTP
             _sitesButton.SetBounds(_connectButton.Right + Ui.S(8), buttonY, Ui.S(96), Ui.S(46));
             _exportButton.SetBounds(_sitesButton.Right + Ui.S(8), buttonY, Ui.S(102), Ui.S(46));
             _settingsButton.SetBounds(Width - Ui.S(20) - Ui.S(46), buttonY, Ui.S(46), Ui.S(46));
-            _remoteToggle.SetBounds(_settingsButton.Left - Ui.S(8) - Ui.S(100), buttonY, Ui.S(100), Ui.S(46));
+            _paneMode.SetBounds(_settingsButton.Left - Ui.S(8) - Ui.S(150), buttonY, Ui.S(150), Ui.S(46));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -271,7 +268,7 @@ namespace PowerFTP
             int titleX = logoX + logoSize + (compact ? Ui.S(10) : Ui.S(12));
             if (compact)
             {
-                float titleWidth = Math.Max(40f, Width - titleX - Ui.S(178));
+                float titleWidth = Math.Max(40f, Width - titleX - Ui.S(228));
                 Ui.DrawText(g, "PowerFTP", Ui.Title, p.Text, new RectangleF(titleX, Ui.S(7), titleWidth, Ui.S(42)), StringAlignment.Near, StringAlignment.Center, true);
             }
             else

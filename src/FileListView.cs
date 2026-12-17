@@ -20,6 +20,7 @@ namespace PowerFTP
         private readonly HashSet<FileEntry> _checkedItems = new HashSet<FileEntry>();
         private List<FileEntry> _items = new List<FileEntry>();
         private List<FileEntry> _view = new List<FileEntry>();
+        private string _filterQuery = "";
         private FileEntry _selected;
         private string _sortColumn = "Name";
         private bool _sortAscending = true;
@@ -244,8 +245,21 @@ namespace PowerFTP
         private int ContentRight { get { return DateX + _modifiedColumnWidth; } }
 
         // ---------- public API ----------
-        public int ItemCount { get { return _items.Count; } }
-        public int CheckedCount { get { return _checkedItems.Count; } }
+        public int ItemCount { get { return _view.Count; } }
+        public int TotalItemCount { get { return _items.Count; } }
+        public bool HasFilter { get { return _filterQuery.Length > 0; } }
+        public int CheckedCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _view.Count; i++)
+                {
+                    if (_checkedItems.Contains(_view[i])) count++;
+                }
+                return count;
+            }
+        }
         public FileEntry SelectedEntry { get { return _selected; } }
         public string SortColumn { get { return _sortColumn; } }
         public bool SortAscending { get { return _sortAscending; } }
@@ -291,6 +305,25 @@ namespace PowerFTP
             RaiseCheckedChanged();
         }
 
+        public void SetFilter(string query)
+        {
+            string normalized = (query ?? "").Trim();
+            if (string.Equals(_filterQuery, normalized, StringComparison.Ordinal)) return;
+            _filterQuery = normalized;
+            bool selectionChanged = _selected != null && !MatchesFilter(_selected);
+            RebuildView();
+            if (_selected != null && !_view.Contains(_selected))
+            {
+                _selected = null;
+                selectionChanged = true;
+            }
+            _hoverRow = -1;
+            _topRow = 0;
+            SyncScrollBars();
+            Invalidate();
+            if (selectionChanged) RaiseSelectionChanged();
+        }
+
         public void SetSort(string column, bool ascending)
         {
             _sortColumn = column ?? "Name";
@@ -314,14 +347,11 @@ namespace PowerFTP
         public List<FileEntry> GetActionEntries()
         {
             List<FileEntry> result = new List<FileEntry>();
-            if (_checkedItems.Count > 0)
+            for (int i = 0; i < _view.Count; i++)
             {
-                for (int i = 0; i < _view.Count; i++)
-                {
-                    if (_checkedItems.Contains(_view[i])) result.Add(_view[i]);
-                }
+                if (_checkedItems.Contains(_view[i])) result.Add(_view[i]);
             }
-            else if (_selected != null)
+            if (result.Count == 0 && _selected != null && _view.Contains(_selected))
             {
                 result.Add(_selected);
             }
@@ -330,20 +360,25 @@ namespace PowerFTP
 
         public void SelectAll()
         {
-            if (_items.Count == 0) return;
-            bool changed = _checkedItems.Count != _items.Count;
-            _checkedItems.Clear();
-            for (int i = 0; i < _view.Count; i++) _checkedItems.Add(_view[i]);
+            if (_view.Count == 0) return;
+            bool changed = false;
+            for (int i = 0; i < _view.Count; i++)
+            {
+                if (_checkedItems.Add(_view[i])) changed = true;
+            }
             Invalidate();
             if (changed) RaiseCheckedChanged();
         }
 
         public void UnselectAll()
         {
-            bool selectionChanged = _selected != null;
-            bool checkedChanged = _checkedItems.Count > 0;
-            _selected = null;
-            _checkedItems.Clear();
+            bool selectionChanged = _selected != null && _view.Contains(_selected);
+            bool checkedChanged = false;
+            if (selectionChanged) _selected = null;
+            for (int i = 0; i < _view.Count; i++)
+            {
+                if (_checkedItems.Remove(_view[i])) checkedChanged = true;
+            }
             Invalidate();
             if (selectionChanged) RaiseSelectionChanged();
             if (checkedChanged) RaiseCheckedChanged();
@@ -351,26 +386,34 @@ namespace PowerFTP
 
         public void ReverseSelection()
         {
-            if (_items.Count == 0) return;
-            HashSet<FileEntry> previous = new HashSet<FileEntry>();
-            if (_checkedItems.Count > 0)
+            if (_view.Count == 0) return;
+            HashSet<FileEntry> previousVisible = new HashSet<FileEntry>();
+            for (int i = 0; i < _view.Count; i++)
             {
-                foreach (FileEntry entry in _checkedItems) previous.Add(entry);
+                if (_checkedItems.Contains(_view[i])) previousVisible.Add(_view[i]);
             }
-            else if (_selected != null)
+            bool selectionChanged = _selected != null && _view.Contains(_selected);
+            if (previousVisible.Count == 0 && selectionChanged)
             {
-                previous.Add(_selected);
+                previousVisible.Add(_selected);
             }
-            bool selectionChanged = _selected != null;
-            _checkedItems.Clear();
-            for (int i = 0; i < _items.Count; i++)
+            bool checkedChanged = false;
+            for (int i = 0; i < _view.Count; i++)
             {
-                if (!previous.Contains(_items[i])) _checkedItems.Add(_items[i]);
+                FileEntry entry = _view[i];
+                if (previousVisible.Contains(entry))
+                {
+                    if (_checkedItems.Remove(entry)) checkedChanged = true;
+                }
+                else
+                {
+                    if (_checkedItems.Add(entry)) checkedChanged = true;
+                }
             }
             _selected = null;
             Invalidate();
             if (selectionChanged) RaiseSelectionChanged();
-            RaiseCheckedChanged();
+            if (checkedChanged) RaiseCheckedChanged();
         }
 
         public void ClearSelectionAndChecks()
@@ -399,8 +442,19 @@ namespace PowerFTP
         // ---------- sorting ----------
         private void RebuildView()
         {
-            _view = new List<FileEntry>(_items);
+            _view = new List<FileEntry>(_items.Count);
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (MatchesFilter(_items[i])) _view.Add(_items[i]);
+            }
             _view.Sort(CompareEntries);
+        }
+
+        private bool MatchesFilter(FileEntry entry)
+        {
+            if (_filterQuery.Length == 0) return true;
+            if (entry == null || string.IsNullOrEmpty(entry.Name)) return false;
+            return entry.Name.IndexOf(_filterQuery, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private int CompareEntries(FileEntry a, FileEntry b)
@@ -655,7 +709,14 @@ namespace PowerFTP
                     }
                     else if (_view.Count == 0)
                     {
-                        DrawEmptyState(g, p, body, _emptyTitle, _emptyHint, false);
+                        string emptyTitle = _emptyTitle;
+                        string emptyHint = _emptyHint;
+                        if (_items.Count > 0 && _filterQuery.Length > 0)
+                        {
+                            emptyTitle = "No matching items";
+                            emptyHint = "Clear the filter or try a different name.";
+                        }
+                        DrawEmptyState(g, p, body, emptyTitle, emptyHint, false);
                     }
                     else
                     {
@@ -699,8 +760,13 @@ namespace PowerFTP
             int nameX = NameX;
             float box = HeaderBoxSize;
             RectangleF selectBox = new RectangleF(CheckX, header.Y + (header.Height - box) / 2f, box, box);
-            bool all = _items.Count > 0 && _checkedItems.Count == _items.Count;
-            bool some = _checkedItems.Count > 0 && !all;
+            int visibleChecked = 0;
+            for (int i = 0; i < _view.Count; i++)
+            {
+                if (_checkedItems.Contains(_view[i])) visibleChecked++;
+            }
+            bool all = _view.Count > 0 && visibleChecked == _view.Count;
+            bool some = visibleChecked > 0 && !all;
             DrawCheckBox(g, p, selectBox, all, some, Ui.Sf(1.8f));
 
             GraphicsState savedState = g.Save();
@@ -1130,11 +1196,20 @@ namespace PowerFTP
 
         private void CheckAll()
         {
-            bool all = _items.Count > 0 && _checkedItems.Count == _items.Count;
-            _checkedItems.Clear();
-            if (!all)
+            if (_view.Count == 0) return;
+            bool all = true;
+            for (int i = 0; i < _view.Count; i++)
             {
-                for (int i = 0; i < _view.Count; i++) _checkedItems.Add(_view[i]);
+                if (!_checkedItems.Contains(_view[i]))
+                {
+                    all = false;
+                    break;
+                }
+            }
+            for (int i = 0; i < _view.Count; i++)
+            {
+                if (all) _checkedItems.Remove(_view[i]);
+                else _checkedItems.Add(_view[i]);
             }
             Invalidate();
             RaiseCheckedChanged();

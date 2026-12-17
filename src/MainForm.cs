@@ -33,7 +33,7 @@ namespace PowerFTP
         private bool _remoteOpBusy;
         private bool _closing;
         private bool _restarting;
-        private bool _showRemotePane = true;
+        private string _paneMode = PaneModes.Both;
         private bool _showHiddenFiles;
         private FilePane _activePane;
         private bool _layingOut;
@@ -58,7 +58,7 @@ namespace PowerFTP
             _sites = _storage.LoadSites();
             if (!string.IsNullOrEmpty(_storage.LastError)) _startupWarning = _storage.LastError;
             ThemeManager.SetTheme(_settings.Theme);
-            _showRemotePane = _settings.ShowRemotePane;
+            _paneMode = PaneModes.Normalize(_settings.PaneMode);
             _showHiddenFiles = _settings.ShowHiddenFiles;
             _currentSite = FindSite(_settings.LastSiteId);
             if (_currentSite == null && _sites.Count > 0) _currentSite = _sites[0];
@@ -95,7 +95,7 @@ namespace PowerFTP
             _header.ConnectClicked += OnConnectClicked;
             _header.ManageSitesClicked += OnManageSitesClicked;
             _header.ExportClicked += OnExportClicked;
-            _header.RemoteToggleClicked += OnRemoteToggleClicked;
+            _header.PaneModeChanged += OnPaneModeChanged;
             _header.SettingsClicked += OnSettingsClicked;
 
             _localPane.UpClicked += OnLocalUpClicked;
@@ -146,7 +146,7 @@ namespace PowerFTP
             _statusBar.SetProgress(0, false);
             _statusBar.SetQueueState(0, false);
             _lastCompletionSerial = _queue.CompletionSerial;
-            UpdateRemotePaneVisibility();
+            UpdatePaneVisibility();
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -198,9 +198,19 @@ namespace PowerFTP
         private FilePane GetActiveFilePane()
         {
             if (_remotePane.Visible && _remotePane.ContainsFocus) return _remotePane;
-            if (_localPane.ContainsFocus) return _localPane;
+            if (_localPane.Visible && _localPane.ContainsFocus) return _localPane;
             if (_activePane != null && _activePane.Visible) return _activePane;
-            return _localPane;
+            return RemotePaneVisible ? _remotePane : _localPane;
+        }
+
+        private bool LocalPaneVisible
+        {
+            get { return _paneMode != PaneModes.Remote; }
+        }
+
+        private bool RemotePaneVisible
+        {
+            get { return _paneMode != PaneModes.Local; }
         }
 
         private void SelectAllInPane(FilePane pane)
@@ -239,7 +249,7 @@ namespace PowerFTP
             {
                 if (open is MenuPopup) return;
             }
-            if (pane.IsRemote && !_showRemotePane) pane = _localPane;
+            if (!pane.Visible) pane = RemotePaneVisible ? _remotePane : _localPane;
             _activePane = pane;
             List<PopupMenuItem> items = new List<PopupMenuItem>();
 
@@ -438,7 +448,7 @@ namespace PowerFTP
             bool stacked = _content.Width < Ui.S(1100) || _content.Height > _content.Width;
             _rail.Horizontal = stacked;
 
-            if (!_showRemotePane)
+            if (!LocalPaneVisible || !RemotePaneVisible)
             {
                 _content.AutoScrollMinSize = Size.Empty;
                 if (_content.AutoScrollPosition != Point.Empty) _content.AutoScrollPosition = new Point(0, 0);
@@ -449,7 +459,8 @@ namespace PowerFTP
                 // just been removed, ClientSize can still reflect its width for one layout pass.
                 int singleWidth = Math.Max(Ui.S(320), _content.Width - 2 * margin);
                 int singleHeight = Math.Max(0, _content.Height - top - bottom);
-                _localPane.SetBounds(margin, top, singleWidth, singleHeight);
+                FilePane visiblePane = RemotePaneVisible ? _remotePane : _localPane;
+                visiblePane.SetBounds(margin, top, singleWidth, singleHeight);
                 return;
             }
 
@@ -512,10 +523,11 @@ namespace PowerFTP
             }
             if (_timer != null) _timer.Stop();
             _settings.LocalPath = _localPath;
-            _settings.Theme = ThemeManager.IsDark ? "dark" : "light";
+            _settings.Theme = ThemeManager.CurrentName;
             _settings.LastSiteId = _currentSite != null ? _currentSite.Id : "";
             _settings.Maximized = WindowState == FormWindowState.Maximized;
-            _settings.ShowRemotePane = _showRemotePane;
+            _settings.PaneMode = _paneMode;
+            _settings.ShowRemotePane = RemotePaneVisible;
             _settings.ShowHiddenFiles = _showHiddenFiles;
             Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             if (bounds.Width >= 300 && bounds.Height >= 300)
@@ -658,7 +670,7 @@ namespace PowerFTP
 
         private void OnThemeChanged(object sender, EventArgs e)
         {
-            _settings.Theme = ThemeManager.IsDark ? "dark" : "light";
+            _settings.Theme = ThemeManager.CurrentName;
             RefreshTheme();
             if (_serveForm != null && !_serveForm.IsDisposed) _serveForm.RefreshTheme();
             SaveSettingsSafe();
@@ -795,30 +807,36 @@ namespace PowerFTP
             LoadLocalAsync(_localPath, false, true);
         }
 
-        private void OnRemoteToggleClicked(object sender, EventArgs e)
+        private void OnPaneModeChanged(object sender, EventArgs e)
         {
-            _showRemotePane = !_showRemotePane;
-            if (!_showRemotePane) _activePane = _localPane;
-            UpdateRemotePaneVisibility();
+            string next = PaneModes.Normalize(_header.PaneMode);
+            if (next == _paneMode) return;
+            _paneMode = next;
+            if (!LocalPaneVisible) _activePane = _remotePane;
+            else if (!RemotePaneVisible) _activePane = _localPane;
+            UpdatePaneVisibility();
             SaveSettingsSafe();
             _content.AutoScrollPosition = Point.Empty;
             LayoutChildren();
-            if (!_showRemotePane) _localPane.FocusList();
-            SetStatus(_showRemotePane
-                ? "Remote pane shown."
-                : "Remote pane hidden. Local files fill the window.", StatusTone.Normal);
+            if (!LocalPaneVisible) _remotePane.FocusList();
+            else if (!RemotePaneVisible) _localPane.FocusList();
+            SetStatus(next == PaneModes.Local
+                ? "Local pane shown."
+                : (next == PaneModes.Remote ? "Remote pane shown." : "Both panes shown."), StatusTone.Normal);
         }
 
-        private void UpdateRemotePaneVisibility()
+        private void UpdatePaneVisibility()
         {
             if (_remotePane == null || _rail == null || _header == null || _localPane == null) return;
-            _remotePane.Visible = _showRemotePane;
-            _rail.Visible = _showRemotePane;
-            _header.SetRemotePaneVisible(_showRemotePane);
-            _localPane.SetFooterHint(_showRemotePane
+            _localPane.Visible = LocalPaneVisible;
+            _remotePane.Visible = RemotePaneVisible;
+            _rail.Visible = LocalPaneVisible && RemotePaneVisible;
+            _header.SetPaneMode(_paneMode);
+            _localPane.SetFooterHint(RemotePaneVisible
                 ? "Drop files here to copy"
                 : "Drop files here to copy " + Ui.Dot + " double-click to open");
-            _settings.ShowRemotePane = _showRemotePane;
+            _settings.PaneMode = _paneMode;
+            _settings.ShowRemotePane = RemotePaneVisible;
         }
 
         // ---------- connection ----------
@@ -853,12 +871,12 @@ namespace PowerFTP
                 if (_currentSite == null) return;
             }
 
-            if (!_showRemotePane)
+            if (_paneMode == PaneModes.Local)
             {
                 // Connecting always needs the remote pane to be visible so the user
                 // can see the result.
-                _showRemotePane = true;
-                UpdateRemotePaneVisibility();
+                _paneMode = PaneModes.Both;
+                UpdatePaneVisibility();
                 SaveSettingsSafe();
                 LayoutChildren();
             }
@@ -1334,7 +1352,7 @@ namespace PowerFTP
             {
                 await LoadLocalAsync(Path.Combine(_localPath, entry.Name), true, true);
             }
-            else if (!_showRemotePane)
+            else if (!RemotePaneVisible)
             {
                 OpenLocalFile(entry);
             }

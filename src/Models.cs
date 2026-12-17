@@ -65,6 +65,34 @@ namespace PowerFTP
         }
     }
 
+    public static class PaneModes
+    {
+        public const string Local = "local";
+        public const string Both = "both";
+        public const string Remote = "remote";
+
+        public static bool IsValid(string mode)
+        {
+            string normalized = (mode ?? "").Trim().ToLowerInvariant();
+            return normalized == Local || normalized == Both || normalized == Remote;
+        }
+
+        public static string Normalize(string mode)
+        {
+            string normalized = (mode ?? "").Trim().ToLowerInvariant();
+            if (normalized == Local || normalized == Remote) return normalized;
+            return Both;
+        }
+
+        public static string DisplayName(string mode)
+        {
+            string normalized = Normalize(mode);
+            if (normalized == Local) return "Local";
+            if (normalized == Remote) return "Remote";
+            return "Both";
+        }
+    }
+
     public sealed class AppSettings
     {
         public string Theme = "dark";
@@ -76,6 +104,7 @@ namespace PowerFTP
         public bool ShowRemotePane = true;
         public bool ShowHiddenFiles = false;
         public int ZoomPercent = AppZoom.DefaultPercent;
+        public string PaneMode = PaneModes.Both;
         public string ServeRoot = "";
         public string ServeUsername = "";
         public string ServePassword = "";

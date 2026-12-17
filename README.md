@@ -2,7 +2,7 @@
 
 A touch-friendly, dual-pane FTP / FTPS client for Windows, built as a native .NET Framework WinForms application.
 
-PowerFTP keeps a local folder and a remote server folder in two panes. On wide landscape windows they sit left and right; on portrait or narrow windows they stack top and bottom. Saved site profiles, a transfer queue, touch-sized controls, a dark/light theme, and a small built-in FTP/FTPS server make it comfortable on desktops, touchscreen laptops, and portrait tablets.
+PowerFTP keeps a local folder and a remote server folder in two panes. On wide landscape windows they sit left and right; on portrait or narrow windows they stack top and bottom. Saved site profiles, a transfer queue, touch-sized controls, Blue, dark, and light themes, and a small built-in FTP/FTPS server make it comfortable on desktops, touchscreen laptops, and portrait tablets.
 
 ![PowerFTP dark theme](docs/screenshots/main-dark.png)
 
@@ -13,18 +13,19 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 ## Features
 
 - **Dual panes** — local and remote file lists, side by side in landscape and stacked top/bottom in portrait, with path boxes, Up, Refresh, and quick navigation.
+- **Name filter** — every pane has a **Filter by name** box with a case-insensitive substring match. The pane header shows matched/total counts, and select-all, reverse, rename, upload, download, and delete act only on rows visible while a filter is active. Clearing the box or navigating to another folder restores the full listing.
 - **Resizable columns and scrolling** — drag column dividers to resize the file grid. When columns no longer fit, a horizontal scrollbar appears; Shift+wheel or the Left/Right arrow keys also scroll across the grid. The checkbox column stays pinned.
 - **File Extension column** — both local and remote lists show a **File Extension** column that sorts like Name, Size, and Modified. On narrow windows the grid scrolls horizontally instead of hiding remote columns.
 - **Remote permissions and owner** — the remote pane adds **Permission** and **Owner** columns parsed from Unix-style FTP listings, with dashes for DOS/IIS listings.
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
-- **Remote pane toggle / Explorer mode** — hide the remote pane and transfer rail from the header to use the local pane as a full-window file explorer; double-click a file to open it with its default Windows app. The choice is remembered.
+- **Pane layout / Explorer mode** — the **Panes** selector in the header switches between **Local** (remote pane and transfer rail hidden; double-click a local file to open it), **Both**, and **Remote** (local pane hidden). The choice is remembered.
 - **Hidden files** — a remembered **Show hidden files** switch in Settings reveals local hidden items and remote dotfiles; hidden names and icons are drawn in a distinct purple so they are easy to recognize.
 - **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
 - **Connection tester** — test a profile from the editor before saving it.
-- **Dark and light themes** — choose Light or Dark from the theme drop-down in Settings; the choice is remembered.
+- **Blue, dark, and light themes** — choose Blue, Dark, or Light from the theme drop-down in Settings; the choice is remembered.
 - **Settings and app zoom** — the gear button opens a Settings page with the theme selector, hidden-files switch, and an **App zoom** control (80%, 100%, 125%, or 150%); a new zoom level applies after PowerFTP restarts.
 - **Transfers** — upload/download files, folders, and nested folder trees; up to two files transfer at once for faster batches; overwrite confirmation; live progress with percentages for files and finished/total file counts for folders; queue dialog; cancel the current transfer.
 - **Explorer drag-and-drop** — drop files or folders from Windows Explorer onto the remote pane to upload them, or onto the local pane to copy them into the current local folder. Drop targets highlight, folders recurse, and existing items are confirmed before overwriting.
@@ -67,7 +68,7 @@ You can also run `dist\PowerFTP.exe` directly without installing.
 5. In either pane, tap a row's check box to select it for transfer, or simply highlight a row. Tap **Upload** or **Download** in the center rail.
 6. Double-tap a folder to open it. Double-tap a file to transfer it.
 7. You can also drag files or folders from Windows Explorer: drop them on the remote pane to upload them, or on the local pane to copy them into the current local folder.
-8. Tap **Remote** in the header to hide the remote pane and use the local pane as a single-pane file explorer.
+8. Choose **Local** in the **Panes** selector in the header to hide the remote pane and use the local pane as a single-pane file explorer; choose **Both** or **Remote** for the other layouts.
 9. Long-press (or right-click) a file list for **Select all**, **Unselect**, **Reverse selection**, and **Tree**, or use **Ctrl+A**, **Ctrl+U**, and **Ctrl+T**.
 10. Tap **Serve** in the center transfer rail (between **Upload** and **Download**) to run a lightweight FTP/FTPS server and receive files from another PC.
 
@@ -80,16 +81,18 @@ You can also run `dist\PowerFTP.exe` directly without installing.
 
 ![PowerFTP portrait layout](docs/screenshots/portrait-dark.png)
 
-## Explorer mode
+## Pane layouts and Explorer mode
 
-Use the **Remote** button in the header to hide the remote pane and transfer rail. The local pane expands to fill the window like a single-pane file manager:
+Use the **Panes** selector in the header to switch between **Both**, **Local**, and **Remote**. **Both** shows both panes and the transfer rail. **Local** hides the remote pane and transfer rail, expanding the local pane into a single-pane file manager. **Remote** hides the local pane and transfer rail, expanding the remote pane.
+
+In **Local** mode:
 
 - Double-click a file to open it with its default Windows application; folders open inside PowerFTP.
 - New folder, Rename, Delete, Places, path entry, sorting, Up, and Refresh all work as before.
 - Drop files or folders from Windows Explorer onto the local pane to copy them into the current folder.
 - An active remote connection stays connected while its pane is hidden, and queued transfers keep running.
-- Tapping **Connect** while the remote pane is hidden shows it automatically.
-- The hidden/shown choice is remembered on the next launch.
+- Choosing **Connect** while in Local mode switches to Both automatically.
+- The chosen pane layout is remembered on the next launch.
 
 ![PowerFTP Explorer mode](docs/screenshots/explorer-mode.png)
 
@@ -110,7 +113,7 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 - The certificate is created with the normal Windows user certificate key store. If a locked-down PC blocks certificate creation, switch **Protocol** to **FTP**.
 - Plain FTP is not encrypted. Use it only on a trusted local network; do not expose either protocol to the internet with router port forwarding.
 - **Passive mode is required** and the server listens on IPv4. If the other PC uses active mode, turn passive mode on.
-- The Serve button lives in the center transfer rail. If the remote pane is hidden in Explorer mode, show it with **Remote** before opening Serve.
+- The Serve button lives in the center transfer rail. Choose **Both** in the Panes selector if the rail is hidden before opening Serve.
 - The server supports uploading, downloading, listing, folders, rename, and delete within the receive folder. Symbolic links and junctions inside that folder are not followed.
 - Windows Firewall may ask for permission the first time. Allow PowerFTP on private networks. If another PC cannot connect, check that both PCs are on the same LAN, that the displayed address is reachable, and that the port is not blocked.
 - The connection settings, including the selected protocol, are remembered. The Serve password is encrypted with Windows DPAPI. The server does not start automatically when PowerFTP launches.
@@ -118,17 +121,18 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 
 ## Using the file panes
 
-- **Check boxes** are the primary multi-selection method. The header check box selects or clears all items in the current folder.
+- **Check boxes** are the primary multi-selection method. The header check box selects or clears all visible items in the current folder.
 - If nothing is checked, actions use the **highlighted row**. This keeps the app usable with a single tap on a file.
 - **New folder**, **Rename**, and **Delete** sit at the bottom of each pane and act on the checked items, or the highlighted item.
 - Deleting folders deletes their contents recursively after a confirmation prompt. Read-only local files and folders are cleared when needed, and the built-in Serve listener also deletes read-only files and folders. Remote recursive deletion discovers hidden dot files through the server's MLSD listing and `LIST -a` when available, so folders containing server-hidden files can still be removed even when the server rejects `LIST -a`. While a remote deletion is running, the main window is locked and a wait window shows that deletion is in progress. If an item cannot be deleted (for example, another program holds it open or the remote server refuses the delete), PowerFTP continues with the rest of the selection and reports the paths that remain.
 - The **Name**, **File Extension**, **Permission** (remote), **Owner** (remote), **Size**, and **Modified** column headers sort the list. Folders always stay above files.
 - Drag a header divider to resize a column. If the columns exceed the pane width, scroll horizontally to reach the remaining columns. Extensions are shown without the leading dot, and folders show a dash for the extension. Permission and owner are remote-only and show a dash for DOS/IIS listings, which do not include that metadata. The local pane shows Name, File Extension, Size, and Modified; the remote pane adds Permission and Owner.
 - Local paths can be typed directly; remote paths are absolute FTP paths such as `/public_html/`. Press Enter to navigate.
-- With the remote pane visible, double-clicking a local file queues it for upload. In Explorer mode (remote pane hidden), double-clicking a local file opens it with its default Windows application.
+- Each pane has a **Filter by name** box with a case-insensitive substring match; the pane header shows matched/total counts. While filtering, selection and file actions apply only to visible rows. Clearing the box or navigating to another folder restores the full listing.
+- In **Both** mode, double-clicking a local file queues it for upload. In **Local** mode, double-clicking a local file opens it with its default Windows application.
 - Drag files or folders from Windows Explorer and drop them anywhere on the remote pane to upload them. The file list outlines in teal and shows **Drop to upload** while a valid drop is over the pane; folders upload recursively. If a dropped item already exists in the remote folder, you are asked before anything is overwritten. While disconnected, the pane does not accept drops.
 - Drop files or folders from Windows Explorer onto the local pane to copy them into the current local folder. The list outlines and shows **Drop to copy**; the source items remain where they are. Folders copy recursively, including empty folders. Symbolic links and junctions are skipped. Copying a folder into itself, onto an incompatible existing item, or dropping two items with the same name is refused with a message. Existing local names ask before overwriting. Local drops work in dual-pane and Explorer modes.
-- Use the **Show hidden files** check box in the header to show or hide hidden entries in both panes. Remote dotfiles are requested with MLSD and the `LIST -a` fallback; locally, names beginning with a dot and items with the Windows Hidden or System attribute count as hidden. Hidden names and icons use a distinct purple color so they stand out from ordinary files.
+- Use the **Show hidden files** switch in **Settings** to show or hide hidden entries in both panes. Remote dotfiles are requested with MLSD and the `LIST -a` fallback; locally, names beginning with a dot and items with the Windows Hidden or System attribute count as hidden. Hidden names and icons use a distinct purple color so they stand out from ordinary files.
 
 ![Hidden files shown in purple](docs/screenshots/hidden-files.png)
 
@@ -142,12 +146,12 @@ During a file transfer, the status bar shows the percentage before the transfer 
 
 Long-press (hold for about half a second) or right-click inside a file list to open a popup menu:
 
-- **Select all** — check every item in that pane (**Ctrl+A**).
-- **Unselect** — clear all checks and the highlighted row (**Ctrl+U**).
-- **Reverse selection** — invert the current selection. Checked items become unchecked and unchecked items become checked; when nothing is checked, the highlighted row counts as the selection. The highlight is cleared so the resulting checks are the whole selection.
+- **Select all** — check every visible item in that pane (**Ctrl+A**).
+- **Unselect** — clear all visible checks and the highlighted row (**Ctrl+U**).
+- **Reverse selection** — invert the current selection among visible rows. Checked items become unchecked and unchecked items become checked; when nothing is checked, the highlighted row counts as the selection. The highlight is cleared so the resulting checks are the whole selection.
 - **Tree** — open a folder chooser for that pane (**Ctrl+T**).
 
-The shortcuts use the active pane (the pane with focus, or the last pane you used). **Ctrl+A** inside a path field still selects the path text. The **Tree** chooser starts from the local drives for the local pane and from `/` for the remote pane; it reveals the current folder and loads more folders as you expand them. Expand folders, select one, and choose **Select folder** (or press **Enter**) to open it in the pane. **Esc** or **Cancel** closes the chooser.
+The shortcuts use the active pane (the pane with focus, or the last pane you used). **Ctrl+A** inside a path or filter field still selects the field text. The **Tree** chooser starts from the local drives for the local pane and from `/` for the remote pane; it reveals the current folder and loads more folders as you expand them. Expand folders, select one, and choose **Select folder** (or press **Enter**) to open it in the pane. **Esc** or **Cancel** closes the chooser.
 
 ![Remote folder tree](docs/screenshots/folder-tree.png)
 

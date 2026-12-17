@@ -16,9 +16,12 @@ namespace PowerFTP
         private readonly FlatButton _renameButton;
         private readonly FlatButton _deleteButton;
         private readonly TextInput _pathBox;
+        private readonly TextInput _filterBox;
+        private readonly FlatButton _clearFilterButton;
         private readonly FileListView _list;
         private bool _remoteConnected = true;
         private string _footerHint = "";
+        private string _lastPath = "";
 
         public event EventHandler UpClicked;
         public event EventHandler RefreshClicked;
@@ -81,6 +84,32 @@ namespace PowerFTP
                 if (h != null) h(_pathBox.Text);
             };
             Controls.Add(_pathBox);
+
+            _filterBox = new TextInput();
+            _filterBox.BackColor = ThemeManager.Current.Surface;
+            _filterBox.Height = Ui.S(38);
+            _filterBox.PlaceholderText = "Filter by name";
+            _filterBox.AccessibleName = isRemote ? "Filter remote items by name" : "Filter local items by name";
+            _filterBox.InnerTextBox.AccessibleName = _filterBox.AccessibleName;
+            _filterBox.InnerTextBox.TextChanged += delegate { ApplyFilterText(); };
+            Controls.Add(_filterBox);
+
+            _clearFilterButton = new FlatButton();
+            _clearFilterButton.Style = ButtonStyle.Ghost;
+            _clearFilterButton.Icon = AppIcon.Close;
+            _clearFilterButton.IconSize = 15f;
+            _clearFilterButton.HorizontalPadding = 0f;
+            _clearFilterButton.Width = Ui.S(38);
+            _clearFilterButton.Height = Ui.S(38);
+            _clearFilterButton.BackColor = ThemeManager.Current.Surface;
+            _clearFilterButton.AccessibleName = isRemote ? "Clear remote name filter" : "Clear local name filter";
+            _clearFilterButton.Visible = false;
+            _clearFilterButton.Click += delegate
+            {
+                if (_filterBox.Text.Length > 0) _filterBox.Text = "";
+                else ApplyFilterText();
+            };
+            Controls.Add(_clearFilterButton);
 
             _refreshButton = MakeIconButton(AppIcon.Refresh, "Refresh folder");
             _refreshButton.Click += delegate { EventHandler h = RefreshClicked; if (h != null) h(this, EventArgs.Empty); };
@@ -201,6 +230,8 @@ namespace PowerFTP
             BackColor = p.Window;
             _list.BackColor = p.Surface;
             _pathBox.BackColor = p.Surface;
+            _filterBox.BackColor = p.Surface;
+            _clearFilterButton.BackColor = p.Surface;
             _upButton.BackColor = p.Surface;
             _quickButton.BackColor = p.Surface;
             _refreshButton.BackColor = p.Surface;
@@ -243,13 +274,31 @@ namespace PowerFTP
 
         public void SetPath(string path)
         {
+            string next = path ?? "";
+            bool pathChanged = !string.Equals(_lastPath, next, StringComparison.OrdinalIgnoreCase);
+            _lastPath = next;
             _pathBox.Text = path ?? "";
             _pathBox.ShowTail();
+            if (pathChanged && _filterBox != null && _filterBox.Text.Length > 0)
+            {
+                _filterBox.Text = "";
+            }
         }
 
         public void ShowPathTail()
         {
             _pathBox.ShowTail();
+        }
+
+        private void ApplyFilterText()
+        {
+            if (_filterBox == null || _clearFilterButton == null || _list == null) return;
+            string query = _filterBox.Text ?? "";
+            bool active = query.Trim().Length > 0;
+            if (_clearFilterButton.Visible != active) _clearFilterButton.Visible = active;
+            _list.SetFilter(query);
+            PerformLayout();
+            Invalidate();
         }
 
         public string GetPathText()
@@ -274,6 +323,9 @@ namespace PowerFTP
             _quickButton.Enabled = connected;
             _refreshButton.Enabled = connected;
             _pathBox.Enabled = connected;
+            _filterBox.Enabled = connected;
+            _clearFilterButton.Enabled = connected;
+            if (!connected && _filterBox.Text.Length > 0) _filterBox.Text = "";
             _newFolderButton.Enabled = connected;
             _renameButton.Enabled = connected;
             _deleteButton.Enabled = connected;
@@ -294,6 +346,7 @@ namespace PowerFTP
         {
             base.OnLayout(e);
             if (_list == null || _upButton == null || _quickButton == null || _refreshButton == null || _pathBox == null
+                || _filterBox == null || _clearFilterButton == null
                 || _newFolderButton == null || _renameButton == null || _deleteButton == null) return;
             int pad = Ui.S(12);
             int navTop = Ui.S(52);
@@ -310,9 +363,23 @@ namespace PowerFTP
             int pathWidth = Math.Max(40, refreshX - Ui.S(8) - pathX);
             _pathBox.SetBounds(pathX, navTop, pathWidth, navHeight);
 
+            int filterTop = navTop + navHeight + Ui.S(8);
+            int filterHeight = Ui.S(38);
+            if (_clearFilterButton.Visible)
+            {
+                int clearX = Width - pad - filterHeight;
+                _clearFilterButton.SetBounds(clearX, filterTop, filterHeight, filterHeight);
+                _filterBox.SetBounds(pad, filterTop, Math.Max(40, clearX - Ui.S(4) - pad), filterHeight);
+            }
+            else
+            {
+                _filterBox.SetBounds(pad, filterTop, Math.Max(40, width), filterHeight);
+                _clearFilterButton.SetBounds(Math.Max(pad, Width - pad - filterHeight), filterTop, filterHeight, filterHeight);
+            }
+
             int footerHeight = Ui.S(40);
             int footerY = Height - Ui.S(10) - footerHeight;
-            int listTop = navTop + navHeight + Ui.S(10);
+            int listTop = filterTop + filterHeight + Ui.S(8);
             int listBottom = footerY - Ui.S(8);
             _list.SetBounds(pad, listTop, Math.Max(0, width), Math.Max(0, listBottom - listTop));
 
@@ -363,8 +430,11 @@ namespace PowerFTP
             }
 
             int count = _list.ItemCount;
+            int total = _list.TotalItemCount;
             int checkedCount = _list.CheckedCount;
-            string meta = Ui.Plural(count, "item", "items");
+            string meta = _list.HasFilter
+                ? count.ToString() + " of " + Ui.Plural(total, "item", "items")
+                : Ui.Plural(count, "item", "items");
             if (checkedCount > 0) meta += "  " + Ui.Dot + "  " + checkedCount.ToString() + " checked";
             Ui.DrawText(g, meta, Ui.Small, p.TextSecondary,
                 new RectangleF(pad, Ui.S(22), Math.Max(0, Width - 2 * pad), Ui.S(26)), StringAlignment.Far, StringAlignment.Center, true);

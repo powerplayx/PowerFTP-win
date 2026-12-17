@@ -128,7 +128,8 @@ namespace PowerFTP
                 if (stored == null) return defaults;
 
                 AppSettings settings = new AppSettings();
-                settings.Theme = string.Equals(stored.Theme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
+                string theme = (stored.Theme ?? "").Trim().ToLowerInvariant();
+                settings.Theme = (theme == "light" || theme == "blue") ? theme : "dark";
                 settings.LastSiteId = stored.LastSiteId ?? "";
                 settings.LocalPath = stored.LocalPath ?? "";
                 settings.WindowWidth = stored.WindowWidth > 600 ? stored.WindowWidth : defaults.WindowWidth;
@@ -137,6 +138,13 @@ namespace PowerFTP
                 // Settings files written before the remote-pane toggle existed omit this
                 // field; the remote pane should be visible by default for those users.
                 settings.ShowRemotePane = stored.ShowRemotePane ?? true;
+                string paneMode = stored.PaneMode;
+                if (!PaneModes.IsValid(paneMode))
+                {
+                    paneMode = settings.ShowRemotePane ? PaneModes.Both : PaneModes.Local;
+                }
+                settings.PaneMode = PaneModes.Normalize(paneMode);
+                settings.ShowRemotePane = settings.PaneMode != PaneModes.Local;
                 settings.ShowHiddenFiles = stored.ShowHiddenFiles ?? false;
                 settings.ZoomPercent = AppZoom.Normalize(stored.ZoomPercent ?? AppZoom.DefaultPercent);
                 settings.ServeRoot = stored.ServeRoot ?? "";
@@ -167,6 +175,8 @@ namespace PowerFTP
             stored.WindowHeight = settings.WindowHeight;
             stored.Maximized = settings.Maximized;
             stored.ShowRemotePane = settings.ShowRemotePane;
+            stored.PaneMode = PaneModes.Normalize(settings.PaneMode);
+            stored.ShowRemotePane = stored.PaneMode != PaneModes.Local;
             stored.ShowHiddenFiles = settings.ShowHiddenFiles;
             stored.ZoomPercent = settings.ZoomPercent;
             stored.ServeRoot = settings.ServeRoot ?? "";
@@ -451,6 +461,7 @@ namespace PowerFTP
             public int WindowHeight;
             public bool Maximized;
             public bool? ShowRemotePane;
+            public string PaneMode;
             public bool? ShowHiddenFiles;
             public int? ZoomPercent;
             public string ServeRoot;

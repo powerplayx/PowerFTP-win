@@ -40,7 +40,9 @@ namespace PowerFTP
         Monitor,
         Globe,
         Drive,
-        Settings
+        Settings,
+        Palette,
+        Layout
     }
 
     /// <summary>
@@ -278,6 +280,18 @@ namespace PowerFTP
                         gear.AddEllipse(8.7f, 8.7f, 6.6f, 6.6f);
                         g.FillPath(brush, gear);
                     }
+                    break;
+                case AppIcon.Palette:
+                    g.DrawEllipse(pen, 3.2f, 4.5f, 17.6f, 15f);
+                    g.FillEllipse(brush, 7.2f, 9.2f, 2.4f, 2.4f);
+                    g.FillEllipse(brush, 11.3f, 6.7f, 2.4f, 2.4f);
+                    g.FillEllipse(brush, 15.6f, 9.3f, 2.4f, 2.4f);
+                    g.FillEllipse(brush, 7.8f, 14.2f, 2.4f, 2.4f);
+                    g.DrawEllipse(pen, 15f, 14.2f, 2.6f, 2.6f);
+                    break;
+                case AppIcon.Layout:
+                    Ui.DrawRounded(g, new RectangleF(3f, 4.5f, 7f, 15f), 1.5f, Color.Empty, pen.Color, pen.Width);
+                    Ui.DrawRounded(g, new RectangleF(14f, 4.5f, 7f, 15f), 1.5f, Color.Empty, pen.Color, pen.Width);
                     break;
             }
         }

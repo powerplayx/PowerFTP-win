@@ -279,13 +279,14 @@ namespace PowerFTP.Tests
             {
                 Storage storage = new Storage(dir);
                 AppSettings settings = new AppSettings();
-                settings.Theme = "light";
+                settings.Theme = "blue";
                 settings.LastSiteId = "abc";
                 settings.LocalPath = "C:\\Work";
                 settings.WindowWidth = 1200;
                 settings.WindowHeight = 760;
                 settings.Maximized = true;
                 settings.ShowRemotePane = false;
+                settings.PaneMode = PaneModes.Local;
                 settings.ShowHiddenFiles = true;
                 settings.ZoomPercent = 125;
                 settings.ServeRoot = "C:\\Inbox";
@@ -295,13 +296,14 @@ namespace PowerFTP.Tests
                 settings.ServeUseTls = false;
                 storage.SaveSettings(settings);
                 AppSettings loaded = storage.LoadSettings();
-                Equal("light", loaded.Theme, "theme");
+                Equal("blue", loaded.Theme, "theme");
                 Equal("abc", loaded.LastSiteId, "last site");
                 Equal("C:\\Work", loaded.LocalPath, "local path");
                 Equal(1200, loaded.WindowWidth, "width");
                 Equal(760, loaded.WindowHeight, "height");
                 Equal(true, loaded.Maximized, "maximized");
                 Equal(false, loaded.ShowRemotePane, "remote pane visibility");
+                Equal("local", loaded.PaneMode, "pane mode");
                 Equal(true, loaded.ShowHiddenFiles, "hidden files visibility");
                 Equal(125, loaded.ZoomPercent, "app zoom");
                 Equal("C:\\Inbox", loaded.ServeRoot, "serve root");
@@ -318,11 +320,18 @@ namespace PowerFTP.Tests
                     "{\"Theme\":\"dark\",\"LastSiteId\":\"\",\"LocalPath\":\"\",\"WindowWidth\":1400,\"WindowHeight\":840,\"Maximized\":false}");
                 AppSettings legacy = storage.LoadSettings();
                 Equal(true, legacy.ShowRemotePane, "legacy remote pane visibility default");
+                Equal("both", legacy.PaneMode, "legacy pane mode default");
                 Equal(false, legacy.ShowHiddenFiles, "legacy hidden files visibility default");
                 Equal(100, legacy.ZoomPercent, "legacy app zoom default");
                 Equal("", legacy.ServeUsername, "legacy serve username default");
                 Equal(2121, legacy.ServePort, "legacy serve port default");
                 Equal(true, legacy.ServeUseTls, "legacy serve TLS default");
+
+                File.WriteAllText(storage.SettingsFilePath,
+                    "{\"Theme\":\"light\",\"ShowRemotePane\":false}");
+                AppSettings legacyLocal = storage.LoadSettings();
+                Equal("local", legacyLocal.PaneMode, "legacy local pane mode fallback");
+                Equal(false, legacyLocal.ShowRemotePane, "legacy local pane visibility");
             }
             finally
             {

@@ -1089,6 +1089,8 @@ namespace PowerFTP
 
     public sealed class ThemeComboBox : Control, IThemed
     {
+        private static readonly string[] ThemeKeys = new string[] { "blue", "dark", "light" };
+        private static readonly string[] ThemeLabels = new string[] { "Blue", "Dark", "Light" };
         private bool _hover;
         private bool _pressed;
 
@@ -1117,13 +1119,38 @@ namespace PowerFTP
 
         private void UpdateAccessibleDescription()
         {
-            AccessibleDescription = "Choose Light or Dark theme. Current theme: " + (ThemeManager.IsDark ? "Dark" : "Light") + ".";
+            AccessibleDescription = "Choose Blue, Dark, or Light theme. Current theme: " + ThemeLabel(ThemeManager.CurrentName) + ".";
         }
 
-        private void SelectTheme(bool dark)
+        private static string NormalizeTheme(string name)
         {
-            string wanted = dark ? "dark" : "light";
-            if ((ThemeManager.IsDark && dark) || (!ThemeManager.IsDark && !dark)) return;
+            string normalized = (name ?? "").Trim().ToLowerInvariant();
+            if (normalized == "light" || normalized == "blue") return normalized;
+            return "dark";
+        }
+
+        private static string ThemeLabel(string name)
+        {
+            string normalized = NormalizeTheme(name);
+            for (int i = 0; i < ThemeKeys.Length; i++)
+            {
+                if (ThemeKeys[i] == normalized) return ThemeLabels[i];
+            }
+            return "Dark";
+        }
+
+        private static AppIcon ThemeIcon(string name)
+        {
+            string normalized = NormalizeTheme(name);
+            if (normalized == "light") return AppIcon.Sun;
+            if (normalized == "blue") return AppIcon.Palette;
+            return AppIcon.Moon;
+        }
+
+        private void SelectTheme(string name)
+        {
+            string wanted = NormalizeTheme(name);
+            if (ThemeManager.CurrentName == wanted) return;
             ThemeManager.SetTheme(wanted);
             Invalidate();
             EventHandler handler = ThemeChanged;
@@ -1133,19 +1160,16 @@ namespace PowerFTP
         private void ShowMenu()
         {
             List<PopupMenuItem> items = new List<PopupMenuItem>();
-            PopupMenuItem light = new PopupMenuItem();
-            light.Text = "Light";
-            light.Icon = AppIcon.Sun;
-            light.IsSelected = !ThemeManager.IsDark;
-            light.Action = delegate { SelectTheme(false); };
-            items.Add(light);
-
-            PopupMenuItem dark = new PopupMenuItem();
-            dark.Text = "Dark";
-            dark.Icon = AppIcon.Moon;
-            dark.IsSelected = ThemeManager.IsDark;
-            dark.Action = delegate { SelectTheme(true); };
-            items.Add(dark);
+            for (int i = 0; i < ThemeKeys.Length; i++)
+            {
+                string key = ThemeKeys[i];
+                PopupMenuItem item = new PopupMenuItem();
+                item.Text = ThemeLabels[i];
+                item.Icon = ThemeIcon(key);
+                item.IsSelected = ThemeManager.CurrentName == key;
+                item.Action = delegate { SelectTheme(key); };
+                items.Add(item);
+            }
 
             int logicalWidth = Math.Max(140, (int)Math.Round(Width / Ui.Scale));
             MenuPopup menu = new MenuPopup(items, logicalWidth);
@@ -1227,12 +1251,257 @@ namespace PowerFTP
             else if (e.KeyCode == Keys.Up)
             {
                 e.Handled = true;
-                SelectTheme(false);
+                SelectAdjacentTheme(-1);
             }
             else if (e.KeyCode == Keys.Down)
             {
                 e.Handled = true;
-                SelectTheme(true);
+                SelectAdjacentTheme(1);
+            }
+        }
+
+        private void SelectAdjacentTheme(int direction)
+        {
+            string current = ThemeManager.CurrentName;
+            int index = 1;
+            for (int i = 0; i < ThemeKeys.Length; i++)
+            {
+                if (ThemeKeys[i] == current)
+                {
+                    index = i;
+                    break;
+                }
+            }
+            index = (index + direction + ThemeKeys.Length) % ThemeKeys.Length;
+            SelectTheme(ThemeKeys[index]);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            ThemePalette p = ThemeManager.Current;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            RectangleF outer = new RectangleF(Ui.Sf(1f), Ui.Sf(1f), Width - Ui.Sf(2f), Height - Ui.Sf(2f));
+            Color fill = !Enabled ? p.SurfaceAlt : (_pressed ? p.SurfaceAlt : (_hover ? p.ButtonHover : p.Button));
+            Color border = _pressed ? p.BorderStrong : p.Border;
+            Color foreground = Enabled ? p.Text : p.TextMuted;
+            Ui.DrawRounded(g, outer, Ui.Sf(10f), fill, border, Ui.Sf(1f));
+            if (Focused && Enabled)
+            {
+                using (Pen pen = new Pen(p.Accent, Ui.Sf(1.6f)))
+                {
+                    g.DrawPath(pen, Ui.RoundedRect(new RectangleF(Ui.Sf(2.5f), Ui.Sf(2.5f), Width - Ui.Sf(5f), Height - Ui.Sf(5f)), Ui.Sf(8f)));
+                }
+            }
+
+            string currentName = ThemeManager.CurrentName;
+            string label = ThemeLabel(currentName);
+            AppIcon icon = ThemeIcon(currentName);
+            float iconSize = Ui.Sf(16f);
+            float left = Ui.Sf(12f);
+            AppIcons.Draw(g, icon, new RectangleF(left, (Height - iconSize) / 2f, iconSize, iconSize),
+                Enabled ? p.Accent : p.TextMuted, 1.9f);
+
+            float chevron = Ui.Sf(14f);
+            float chevronRight = Width - Ui.Sf(11f);
+            AppIcons.Draw(g, AppIcon.ChevronDown,
+                new RectangleF(chevronRight - chevron, (Height - chevron) / 2f, chevron, chevron),
+                Enabled ? p.TextSecondary : p.TextMuted, 1.9f);
+
+            float textLeft = left + iconSize + Ui.Sf(8f);
+            float textRight = Math.Max(textLeft, chevronRight - chevron - Ui.Sf(4f));
+            Ui.DrawText(g, label, Ui.BodyStrong, foreground,
+                new RectangleF(textLeft, 0f, textRight - textLeft, Height), StringAlignment.Near, StringAlignment.Center, true);
+        }
+    }
+
+    public sealed class PaneModeComboBox : Control, IThemed
+    {
+        private static readonly string[] Modes = new string[] { PaneModes.Local, PaneModes.Both, PaneModes.Remote };
+        private bool _hover;
+        private bool _pressed;
+        private string _paneMode = PaneModes.Both;
+
+        public event EventHandler PaneModeChanged;
+
+        public PaneModeComboBox()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            SetStyle(ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, false);
+            TabStop = true;
+            Height = Ui.S(46);
+            Width = Ui.S(150);
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.ComboBox;
+            AccessibleName = "Pane layout";
+            BackColor = ThemeManager.Current.Window;
+            UpdateAccessibleDescription();
+        }
+
+        public string PaneMode
+        {
+            get { return _paneMode; }
+        }
+
+        public void SetPaneMode(string mode)
+        {
+            string normalized = PaneModes.Normalize(mode);
+            if (_paneMode == normalized) return;
+            _paneMode = normalized;
+            UpdateAccessibleDescription();
+            Invalidate();
+        }
+
+        public void ApplyTheme()
+        {
+            UpdateAccessibleDescription();
+            Invalidate();
+        }
+
+        private void UpdateAccessibleDescription()
+        {
+            AccessibleDescription = "Pane layout. Current: " + PaneModes.DisplayName(_paneMode) +
+                ". Choose Local, Both, or Remote.";
+        }
+
+        private static AppIcon ModeIcon(string mode)
+        {
+            string normalized = PaneModes.Normalize(mode);
+            if (normalized == PaneModes.Local) return AppIcon.Folder;
+            if (normalized == PaneModes.Remote) return AppIcon.Monitor;
+            return AppIcon.Layout;
+        }
+
+        private PopupMenuItem MakeMenuItem(string mode)
+        {
+            PopupMenuItem item = new PopupMenuItem();
+            item.Text = PaneModes.DisplayName(mode);
+            item.Icon = ModeIcon(mode);
+            item.IsSelected = _paneMode == mode;
+            item.Action = delegate { SelectMode(mode); };
+            return item;
+        }
+
+        private void SelectMode(string mode)
+        {
+            string normalized = PaneModes.Normalize(mode);
+            if (_paneMode == normalized) return;
+            _paneMode = normalized;
+            UpdateAccessibleDescription();
+            Invalidate();
+            EventHandler handler = PaneModeChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void ShowMenu()
+        {
+            List<PopupMenuItem> items = new List<PopupMenuItem>();
+            for (int i = 0; i < Modes.Length; i++) items.Add(MakeMenuItem(Modes[i]));
+            int logicalWidth = Math.Max(150, (int)Math.Round(Width / Ui.Scale));
+            MenuPopup menu = new MenuPopup(items, logicalWidth);
+            menu.ShowFor(this);
+        }
+
+        private void SelectAdjacent(int direction)
+        {
+            int index = 1;
+            for (int i = 0; i < Modes.Length; i++)
+            {
+                if (Modes[i] == _paneMode)
+                {
+                    index = i;
+                    break;
+                }
+            }
+            index = (index + direction + Modes.Length) % Modes.Length;
+            SelectMode(Modes[index]);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                Focus();
+                _pressed = true;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            bool open = _pressed && Enabled && ClientRectangle.Contains(e.Location);
+            _pressed = false;
+            Invalidate();
+            if (!open) return;
+            int since = unchecked(Environment.TickCount - MenuPopup.LastClosedTick);
+            if (since >= 0 && since < 220) return;
+            ShowMenu();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.F4) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!Enabled) return;
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || e.KeyCode == Keys.F4)
+            {
+                e.Handled = true;
+                ShowMenu();
+            }
+            else if (e.KeyCode == Keys.Up)
+            {
+                e.Handled = true;
+                SelectAdjacent(-1);
+            }
+            else if (e.KeyCode == Keys.Down)
+            {
+                e.Handled = true;
+                SelectAdjacent(1);
             }
         }
 
@@ -1257,24 +1526,20 @@ namespace PowerFTP
                 }
             }
 
-            bool dark = ThemeManager.IsDark;
-            string label = dark ? "Dark" : "Light";
-            AppIcon icon = dark ? AppIcon.Moon : AppIcon.Sun;
-            float iconSize = Ui.Sf(16f);
-            float left = Ui.Sf(12f);
-            AppIcons.Draw(g, icon, new RectangleF(left, (Height - iconSize) / 2f, iconSize, iconSize),
-                Enabled ? p.Accent : p.TextMuted, 1.9f);
-
             float chevron = Ui.Sf(14f);
             float chevronRight = Width - Ui.Sf(11f);
             AppIcons.Draw(g, AppIcon.ChevronDown,
                 new RectangleF(chevronRight - chevron, (Height - chevron) / 2f, chevron, chevron),
                 Enabled ? p.TextSecondary : p.TextMuted, 1.9f);
 
-            float textLeft = left + iconSize + Ui.Sf(8f);
-            float textRight = Math.Max(textLeft, chevronRight - chevron - Ui.Sf(4f));
-            Ui.DrawText(g, label, Ui.BodyStrong, foreground,
-                new RectangleF(textLeft, 0f, textRight - textLeft, Height), StringAlignment.Near, StringAlignment.Center, true);
+            float left = Ui.Sf(12f);
+            float textRight = Math.Max(left, chevronRight - chevron - Ui.Sf(4f));
+            float prefixWidth = Math.Min(Ui.MeasureTextWidth("Panes", Ui.Small), Math.Max(0f, textRight - left));
+            Ui.DrawText(g, "Panes", Ui.Small, Enabled ? p.TextSecondary : p.TextMuted,
+                new RectangleF(left, 0f, prefixWidth + Ui.Sf(4f), Height), StringAlignment.Near, StringAlignment.Center, true);
+            float valueLeft = left + prefixWidth + Ui.Sf(6f);
+            Ui.DrawText(g, PaneModes.DisplayName(_paneMode), Ui.BodyStrong, foreground,
+                new RectangleF(valueLeft, 0f, Math.Max(0f, textRight - valueLeft), Height), StringAlignment.Near, StringAlignment.Center, true);
         }
     }
 

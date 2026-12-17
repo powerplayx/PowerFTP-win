@@ -50,6 +50,7 @@ namespace PowerFTP
     {
         public static readonly ThemePalette Dark;
         public static readonly ThemePalette Light;
+        public static readonly ThemePalette Blue;
         public static ThemePalette Current;
 
         static ThemeManager()
@@ -122,6 +123,40 @@ namespace PowerFTP
             Light.Track = ColorTranslator.FromHtml("#E3EBF5");
             Light.MenuHover = ColorTranslator.FromHtml("#EDF4FB");
 
+            Blue = new ThemePalette();
+            Blue.IsDark = true;
+            Blue.Window = ColorTranslator.FromHtml("#07162E");
+            Blue.Surface = ColorTranslator.FromHtml("#0D2548");
+            Blue.SurfaceAlt = ColorTranslator.FromHtml("#12305A");
+            Blue.Input = ColorTranslator.FromHtml("#0A1E3D");
+            Blue.Border = ColorTranslator.FromHtml("#214879");
+            Blue.BorderStrong = ColorTranslator.FromHtml("#315F9F");
+            Blue.Header = ColorTranslator.FromHtml("#081C38");
+            Blue.Text = ColorTranslator.FromHtml("#EAF3FF");
+            Blue.TextSecondary = ColorTranslator.FromHtml("#AFC6E8");
+            Blue.TextMuted = ColorTranslator.FromHtml("#7793BE");
+            Blue.Hidden = ColorTranslator.FromHtml("#C4B5FD");
+            Blue.Accent = ColorTranslator.FromHtml("#4C9BFF");
+            Blue.AccentHover = ColorTranslator.FromHtml("#6FB0FF");
+            Blue.AccentText = ColorTranslator.FromHtml("#041A36");
+            Blue.AccentSoft = ColorTranslator.FromHtml("#102E58");
+            Blue.AccentBorder = ColorTranslator.FromHtml("#2A5C9A");
+            Blue.Button = ColorTranslator.FromHtml("#163A68");
+            Blue.ButtonHover = ColorTranslator.FromHtml("#1E4A81");
+            Blue.Danger = ColorTranslator.FromHtml("#F87171");
+            Blue.DangerHover = ColorTranslator.FromHtml("#FF8A8A");
+            Blue.DangerSoft = ColorTranslator.FromHtml("#3A1824");
+            Blue.DangerText = ColorTranslator.FromHtml("#FFDCDC");
+            Blue.Success = ColorTranslator.FromHtml("#34D399");
+            Blue.SuccessSoft = ColorTranslator.FromHtml("#123B30");
+            Blue.Warning = ColorTranslator.FromHtml("#FBBF24");
+            Blue.WarningSoft = ColorTranslator.FromHtml("#3A2D12");
+            Blue.Selection = ColorTranslator.FromHtml("#173A66");
+            Blue.CheckedRow = ColorTranslator.FromHtml("#102E58");
+            Blue.Hover = ColorTranslator.FromHtml("#17355B");
+            Blue.Track = ColorTranslator.FromHtml("#18365F");
+            Blue.MenuHover = ColorTranslator.FromHtml("#1B3D6B");
+
             Current = Dark;
         }
 
@@ -130,9 +165,22 @@ namespace PowerFTP
             get { return Current.IsDark; }
         }
 
+        public static string CurrentName
+        {
+            get
+            {
+                if (object.ReferenceEquals(Current, Light)) return "light";
+                if (object.ReferenceEquals(Current, Blue)) return "blue";
+                return "dark";
+            }
+        }
+
         public static void SetTheme(string name)
         {
-            Current = string.Equals(name, "light", StringComparison.OrdinalIgnoreCase) ? Light : Dark;
+            string normalized = (name ?? "").Trim().ToLowerInvariant();
+            if (normalized == "light") Current = Light;
+            else if (normalized == "blue") Current = Blue;
+            else Current = Dark;
         }
 
         public static void Apply(Control root)
