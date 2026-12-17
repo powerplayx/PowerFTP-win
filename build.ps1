@@ -19,6 +19,9 @@ try {
     if (-not (Test-Path -LiteralPath 'assets\PowerFTP.ico')) {
         throw 'assets\PowerFTP.ico is missing. Run tools\make_icon.py with Pillow to regenerate it.'
     }
+    if (-not (Test-Path -LiteralPath 'lib\QRCoder.dll')) {
+        throw 'lib\QRCoder.dll is missing. Restore the bundled QRCoder dependency and retry.'
+    }
 
     $wixDir = Join-Path $root 'tools\wix'
     $candle = Join-Path $wixDir 'candle.exe'
@@ -59,9 +62,11 @@ using System.Reflection;
 
     New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
     Copy-Item -LiteralPath 'PowerFTP.exe.config' -Destination 'dist\PowerFTP.exe.config' -Force
+    Copy-Item -LiteralPath 'lib\QRCoder.dll' -Destination 'dist\QRCoder.dll' -Force
+    Copy-Item -LiteralPath 'lib\QRCoder-LICENSE.txt' -Destination 'dist\QRCoder-LICENSE.txt' -Force
     $sources = @(Get-ChildItem -LiteralPath 'src' -Filter '*.cs' | ForEach-Object { $_.FullName })
 
-    & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /out:dist\PowerFTP.exe /win32icon:assets\PowerFTP.ico /win32manifest:app.manifest /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.Core.dll $sources
+    & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /out:dist\PowerFTP.exe /win32icon:assets\PowerFTP.ico /win32manifest:app.manifest /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.Core.dll /r:lib\QRCoder.dll $sources
     if ($LASTEXITCODE -ne 0) {
         throw "Application compilation failed with exit code $LASTEXITCODE."
     }

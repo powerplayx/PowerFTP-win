@@ -40,6 +40,8 @@
             <Component Id="MainApplication" Guid="{821719C3-5712-48F9-A957-66E3C6964C4E}" Win64="yes">
               <File Id="PowerFTPExe" Name="PowerFTP.exe" Source="$(var.SourceDir)\PowerFTP.exe" KeyPath="yes" />
               <File Id="PowerFTPConfig" Name="PowerFTP.exe.config" Source="$(var.SourceDir)\PowerFTP.exe.config" />
+              <File Id="QRCoderDll" Name="QRCoder.dll" Source="$(var.SourceDir)\QRCoder.dll" />
+              <File Id="QRCoderLicense" Name="QRCoder-LICENSE.txt" Source="$(var.SourceDir)\QRCoder-LICENSE.txt" />
               <File Id="ReadmeFile" Name="README.md" Source="$(var.RootDir)\README.md" />
             </Component>
           </Directory>

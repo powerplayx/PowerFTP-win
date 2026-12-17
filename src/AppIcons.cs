@@ -42,7 +42,8 @@ namespace PowerFTP
         Drive,
         Settings,
         Palette,
-        Layout
+        Layout,
+        QrCode
     }
 
     /// <summary>
@@ -292,6 +293,21 @@ namespace PowerFTP
                 case AppIcon.Layout:
                     Ui.DrawRounded(g, new RectangleF(3f, 4.5f, 7f, 15f), 1.5f, Color.Empty, pen.Color, pen.Width);
                     Ui.DrawRounded(g, new RectangleF(14f, 4.5f, 7f, 15f), 1.5f, Color.Empty, pen.Color, pen.Width);
+                    break;
+                case AppIcon.QrCode:
+                    g.DrawRectangle(pen, 3f, 3f, 7f, 7f);
+                    g.FillRectangle(brush, 5f, 5f, 3f, 3f);
+                    g.DrawRectangle(pen, 14f, 3f, 7f, 7f);
+                    g.FillRectangle(brush, 16f, 5f, 3f, 3f);
+                    g.DrawRectangle(pen, 3f, 14f, 7f, 7f);
+                    g.FillRectangle(brush, 5f, 16f, 3f, 3f);
+                    g.FillRectangle(brush, 13f, 13f, 2f, 2f);
+                    g.FillRectangle(brush, 17f, 13f, 2f, 2f);
+                    g.FillRectangle(brush, 21f, 13f, 1.5f, 2f);
+                    g.FillRectangle(brush, 13f, 17f, 2f, 2f);
+                    g.FillRectangle(brush, 18f, 17f, 2f, 2f);
+                    g.FillRectangle(brush, 14f, 21f, 2f, 1.5f);
+                    g.FillRectangle(brush, 19f, 20f, 2f, 2f);
                     break;
             }
         }

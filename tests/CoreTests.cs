@@ -23,6 +23,7 @@ namespace PowerFTP.Tests
             Run("file extensions", TestFileExtensions);
             Run("hidden file rules", TestHiddenFileRules);
             Run("remote paths", TestRemotePaths);
+            Run("receiver QR link", TestReceiverLink);
             Run("site storage and DPAPI", TestSiteStorage);
             Run("settings storage", TestSettingsStorage);
             Run("export without passwords", TestExportWithoutPasswords);
@@ -270,6 +271,28 @@ namespace PowerFTP.Tests
             {
                 try { Directory.Delete(dir, true); } catch { }
             }
+        }
+
+        private static void TestReceiverLink()
+        {
+            ReceiverInvite invite = new ReceiverInvite();
+            invite.Host = "192.168.1.20";
+            invite.Port = 2121;
+            invite.UseTls = true;
+            invite.Username = "receiver";
+            invite.Password = "secret";
+            invite.TrustInvalidCertificate = true;
+            Equal("powerftp://receiver?v=1&host=192.168.1.20&port=2121&tls=1&user=receiver&pass=secret&path=%2F&passive=1&trust=1",
+                ReceiverLink.Encode(invite), "receiver link default fields");
+
+            invite.UseTls = false;
+            invite.Username = "user+name";
+            invite.Password = "p@ss word&1";
+            invite.RemotePath = "/inbox";
+            invite.PassiveMode = false;
+            invite.TrustInvalidCertificate = false;
+            Equal("powerftp://receiver?v=1&host=192.168.1.20&port=2121&tls=0&user=user%2Bname&pass=p%40ss%20word%261&path=%2Finbox&passive=0&trust=0",
+                ReceiverLink.Encode(invite), "receiver link URL encoding");
         }
 
         private static void TestSettingsStorage()

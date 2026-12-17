@@ -20,7 +20,7 @@ PowerFTP keeps a local folder and a remote server folder in two panes. On wide l
 - **Portrait-ready layout** — resizing a window live switches between layouts; narrow headers collapse to two compact rows, the transfer rail turns into a horizontal bar between the panes, and its arrows switch between up/down (portrait) and right/left (landscape).
 - **Pane layout / Explorer mode** — the **Panes** selector in the header switches between **Local** (remote pane and transfer rail hidden; double-click a local file to open it), **Both**, and **Remote** (local pane hidden). The choice is remembered.
 - **Hidden files** — a remembered **Show hidden files** switch in Settings reveals local hidden items and remote dotfiles; hidden names and icons are drawn in a distinct purple so they are easy to recognize.
-- **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to.
+- **Serve mode** — built-in lightweight FTP/FTPS server for receiving files from another PC: tap **Serve** in the center transfer rail, choose the receive folder and protocol (FTPS is the default), enter a username, password, and port, then start the service. The button changes to **Serving** while active, and the window lists the address to connect to. When the server starts, a **Receiver ready** QR dialog opens automatically; scan it with PowerFTP mobile to create a receiver site and connect.
 - **Touch-first controls** — large rows and buttons, 24 px check boxes, finger-sized custom scrollbars, large popup menus, and generous dialog buttons.
 - **Saved site profiles** — store name, host, port, FTP or explicit FTPS, username, password, remote/local start folders, passive mode, and certificate-trust preference.
 - **Encrypted passwords** — site and Serve passwords are encrypted with Windows DPAPI for the current Windows user before being written to disk.
@@ -106,7 +106,11 @@ Use **Serve** in the center transfer rail (between **Upload** and **Download**) 
 4. On the other PC, connect with the same host, port, username, and password, with passive mode enabled. For **FTPS (TLS)**, select FTPS as the protocol; if the other PC runs PowerFTP, enable **Trust invalid TLS certificate** for that site. For plain **FTP**, select FTP instead.
 5. Upload files. They are written into the receive folder, and the Serve window shows the latest received file. The local pane reloads when the server stops.
 
+When the server starts, a **Receiver ready** dialog opens automatically with a QR code. Choose one of this PC's LAN addresses if there is more than one, then scan the code with PowerFTP mobile. PowerFTP mobile creates a site named `Receiver #<date and time>` and connects automatically. Use **Show QR** to reopen the code while the server is running. The QR code contains the receiver username and password, so keep it private and use it only on a trusted local network.
+
 ![PowerFTP Serve window](docs/screenshots/serve-mode.png)
+
+![PowerFTP receiver QR dialog](docs/screenshots/receiver-qr.png)
 
 - **FTPS is the default** and uses explicit TLS (`AUTH TLS`). When FTPS is selected, the server refuses plaintext logins and requires an encrypted (`PROT P`) data channel. Choose **FTP** explicitly if you need an unencrypted connection.
 - The FTPS listener uses a **self-signed certificate** generated on this PC and stored encrypted with Windows DPAPI for the current user. In PowerFTP, the other PC must enable **Trust invalid TLS certificate** for that site; other FTPS clients will show a certificate warning.
@@ -239,6 +243,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 A full build produces:
 
 - `dist\PowerFTP.exe` and `dist\PowerFTP.exe.config`
+- `dist\QRCoder.dll` and `dist\QRCoder-LICENSE.txt`
 - `dist\PowerFTP-<version>-x64.msi` (versioned installer)
 - `dist\PowerFTP-Setup.msi` (copy of the latest installer)
 
@@ -287,6 +292,7 @@ PowerFTP starts at **0.6.0**. Every successful compile advances the last number,
 | `dist\PowerFTP.exe` | Built application |
 | `dist\PowerFTP-<version>-x64.msi` | Versioned MSI installer |
 | `src\` | Application source (WinForms UI, FTP engine, storage, queue) |
+| `lib\` | Bundled QRCoder runtime DLL and its MIT license |
 | `installer\` | WiX source, license text and wizard artwork |
 | `assets\` | Application icon and icon generator source |
 | `tests\` | Core test harness |
@@ -294,6 +300,10 @@ PowerFTP starts at **0.6.0**. Every successful compile advances the last number,
 | `docs\screenshots\` | Screenshots used in this README |
 | `version.json` | Version to use for the next build |
 | `build.ps1` | One-command build, installer and test script |
+
+## Third-party components
+
+Receiver QR codes are generated with [QRCoder 1.4.3](https://github.com/codebude/QRCoder/) by Raffael Herrmann, licensed under the MIT License. The license text is in [lib\QRCoder-LICENSE.txt](lib/QRCoder-LICENSE.txt) and is installed as `QRCoder-LICENSE.txt`.
 
 ## Known limits
 

@@ -43,6 +43,7 @@ namespace PowerFTP
         private readonly FlatButton _browseButton;
         private readonly FlatButton _showPasswordButton;
         private readonly FlatButton _startStopButton;
+        private readonly FlatButton _qrButton;
         private readonly FlatButton _closeButton;
         private readonly string _dataDirectory;
 
@@ -50,6 +51,9 @@ namespace PowerFTP
         private bool _closing;
         private bool _suppressClosePrompt;
         private bool _activeTls;
+        private string _activeUsername = "";
+        private string _activePassword = "";
+        private int _activePort = 2121;
         private int _clientCount;
         private string _lastUploadText = "Waiting for uploads.";
         private string _error = "";
@@ -235,6 +239,17 @@ namespace PowerFTP
             _closeButton.Click += delegate { Close(); };
             Controls.Add(_closeButton);
 
+            _qrButton = new FlatButton();
+            _qrButton.Text = "Show QR";
+            _qrButton.Icon = AppIcon.QrCode;
+            _qrButton.Style = ButtonStyle.Secondary;
+            _qrButton.Height = Ui.S(46);
+            _qrButton.Width = Ui.S(146);
+            _qrButton.BackColor = ThemeManager.Current.Window;
+            _qrButton.AccessibleName = "Show receiver QR code";
+            _qrButton.Click += delegate { ShowReceiverQr(); };
+            Controls.Add(_qrButton);
+
             _startStopButton = new FlatButton();
             _startStopButton.Style = ButtonStyle.Primary;
             _startStopButton.Height = Ui.S(46);
@@ -246,6 +261,8 @@ namespace PowerFTP
 
             _startStopButton.Location = new Point(_formWidth - _pad - _startStopButton.Width, _buttonsTop);
             _closeButton.Location = new Point(_startStopButton.Left - Ui.S(10) - _closeButton.Width, _buttonsTop);
+            _qrButton.Location = new Point(_closeButton.Left - Ui.S(10) - _qrButton.Width, _buttonsTop);
+            UpdateQrButton();
         }
 
         public bool IsServerRunning
@@ -414,13 +431,18 @@ namespace PowerFTP
 
             _running = true;
             _activeTls = useTls;
+            _activeUsername = username;
+            _activePassword = password;
+            _activePort = port;
             _clientCount = 0;
             _lastUploadText = "Waiting for uploads.";
             _addresses = FtpServerNetwork.GetLocalIPv4Addresses();
             SetInputsEnabled(false);
             UpdateStartStopButton();
+            UpdateQrButton();
             Invalidate();
             RaiseRunningChanged();
+            ShowReceiverQr();
         }
 
         private void StopServer()
@@ -434,6 +456,7 @@ namespace PowerFTP
             _error = "";
             SetInputsEnabled(true);
             UpdateStartStopButton();
+            UpdateQrButton();
             Invalidate();
             RaiseRunningChanged();
         }
@@ -466,6 +489,23 @@ namespace PowerFTP
             _startStopButton.Style = _running ? ButtonStyle.Secondary : ButtonStyle.Primary;
             _startStopButton.AccessibleName = _running ? "Stop the FTP server" : "Start the FTP server";
             _startStopButton.Invalidate();
+        }
+
+        private void UpdateQrButton()
+        {
+            _qrButton.Enabled = _running;
+            _qrButton.Invalidate();
+        }
+
+        private void ShowReceiverQr()
+        {
+            if (!_running || _closing) return;
+            List<string> addresses = new List<string>();
+            for (int i = 0; i < _addresses.Count; i++) addresses.Add(_addresses[i]);
+            using (ReceiverQrDialog dialog = new ReceiverQrDialog(_activeUsername, _activePassword, _activePort, _activeTls, addresses))
+            {
+                dialog.ShowDialog(this);
+            }
         }
 
         private void RaiseRunningChanged()

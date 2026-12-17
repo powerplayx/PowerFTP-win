@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Text;
 
 namespace PowerFTP
 {
@@ -90,6 +92,51 @@ namespace PowerFTP
             if (normalized == Local) return "Local";
             if (normalized == Remote) return "Remote";
             return "Both";
+        }
+    }
+
+    public sealed class ReceiverInvite
+    {
+        public string Host = "";
+        public int Port = 2121;
+        public bool UseTls = true;
+        public string Username = "";
+        public string Password = "";
+        public string RemotePath = "/";
+        public bool PassiveMode = true;
+        public bool TrustInvalidCertificate = false;
+    }
+
+    /// <summary>
+    /// Builds the receiver invite link understood by PowerFTP mobile's QR scanner.
+    /// Keep the field names, order, and URL encoding compatible with its ReceiverLink parser.
+    /// </summary>
+    public static class ReceiverLink
+    {
+        public const string Prefix = "powerftp://receiver?";
+
+        public static string Encode(ReceiverInvite invite)
+        {
+            if (invite == null) throw new ArgumentNullException("invite");
+            StringBuilder builder = new StringBuilder(Prefix);
+            Append(builder, "v", "1");
+            Append(builder, "host", invite.Host ?? "");
+            Append(builder, "port", invite.Port.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "tls", invite.UseTls ? "1" : "0");
+            Append(builder, "user", invite.Username ?? "");
+            Append(builder, "pass", invite.Password ?? "");
+            Append(builder, "path", string.IsNullOrEmpty(invite.RemotePath) ? "/" : invite.RemotePath);
+            Append(builder, "passive", invite.PassiveMode ? "1" : "0");
+            Append(builder, "trust", invite.TrustInvalidCertificate ? "1" : "0");
+            return builder.ToString();
+        }
+
+        private static void Append(StringBuilder builder, string key, string value)
+        {
+            if (builder.Length > Prefix.Length) builder.Append('&');
+            builder.Append(key);
+            builder.Append('=');
+            builder.Append(Uri.EscapeDataString(value ?? ""));
         }
     }
 
